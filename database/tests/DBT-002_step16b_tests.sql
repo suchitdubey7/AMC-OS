@@ -483,7 +483,7 @@ BEGIN
   UPDATE trading.order SET state = 'PENDING_APPROVAL' WHERE order_id = '70000000-0000-0000-0000-000000000003';
   PERFORM pg_temp.ok('T8l an acknowledged WARN lets the order go to approval');
 END $$;
--- D-78 (Q92): only the order's author may acknowledge its WARN; never a service identity.
+-- D-78 (Q92), D-80 (Q94): only the order's owner (by default its author) may acknowledge its WARN; never a service identity.
 -- D-79 (Q93): an order whose WARN is not acknowledged is withdrawn by cancelling it.
 DO $$
 DECLARE c uuid;
@@ -520,8 +520,8 @@ BEGIN
   PERFORM pg_temp.ok('T8r an order whose WARN is not acknowledged can be withdrawn: PENDING_COMPLIANCE -> CANCELLED (D-79)');
 END $$;
 -- D-80 (Q94): an order has an owner (its fund manager), by default its author; an order an AI
--- assistant drafts names the fund manager who owns it, and only that owner submits it and
--- acknowledges its WARN (FR-D05-015).
+-- assistant drafts names the fund manager who owns it, only that owner submits it (FR-D05-015)
+-- and acknowledges its WARN; a service identity never submits, amends or re-routes (ADR-0008).
 DO $$
 DECLARE o uuid;
 BEGIN
@@ -542,11 +542,11 @@ BEGIN
           '10000000-0000-0000-0000-000000000002','2026-11-24','idem-t8u');
   PERFORM pg_temp.expect_fail('T8u only the owner may submit an order; the AI assistant that drafted it may not (FR-D05-015)',
     $q$UPDATE trading.order SET state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000005'$q$,
-    '42501', 'NOT_ORDER_FUND_MANAGER: only the owner');
+    '42501', 'NOT_ORDER_FUND_MANAGER: a service identity');
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
-  PERFORM pg_temp.expect_fail('T8v another human user may not submit it either',
+  PERFORM pg_temp.expect_fail('T8v another human user may not submit an AI-drafted order either',
     $q$UPDATE trading.order SET state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000005'$q$,
-    '42501', 'NOT_ORDER_FUND_MANAGER: only the owner');
+    '42501', 'NOT_ORDER_FUND_MANAGER: only the owner of AI-drafted');
   PERFORM pg_temp.as_a();
   PERFORM pg_temp.expect_fail('T8w an order''s owner never changes',
     $q$UPDATE trading.order SET owner_user_id = '10000000-0000-0000-0000-000000000001' WHERE order_id = '70000000-0000-0000-0000-000000000005'$q$,
@@ -558,6 +558,24 @@ BEGIN
   VALUES ('00000000-0000-0000-0000-00000000000a','70000000-0000-0000-0000-000000000005',1,'PRE_TRADE','10000000-0000-0000-0000-000000000002','Reviewed the AI draft');
   UPDATE trading.order SET state = 'PENDING_APPROVAL' WHERE order_id = '70000000-0000-0000-0000-000000000005';
   PERFORM pg_temp.ok('T8x the owner submits the AI-drafted order and acknowledges its WARN, so it reaches approval');
+  -- A service identity can neither amend and re-submit a blocked order nor amend one in place.
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM set_config('app.transition_cause', 'AMEND', true);
+  PERFORM pg_temp.expect_fail('T8y a service identity cannot amend a blocked order back into the compliance check (ADR-0008)',
+    $q$UPDATE trading.order SET quantity = 500000, order_version = 5, state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000002'$q$,
+    '42501', 'NOT_ORDER_FUND_MANAGER: a service identity');
+  PERFORM pg_temp.expect_fail('T8z a service identity cannot amend an order waiting for its compliance check',
+    $q$UPDATE trading.order SET quantity = 100000, order_version = order_version + 1 WHERE order_id = '70000000-0000-0000-0000-000000000001'$q$,
+    '42501', 'NOT_ORDER_FUND_MANAGER: a service identity');
+  PERFORM set_config('app.transition_cause', '', true);
+  -- A person-created order may be submitted by another user (scheme scope is the application's check).
+  PERFORM pg_temp.as_a();
+  INSERT INTO trading.order (tenant_id, order_id, scheme_id, security_id, side, order_type, quantity, decision_id, created_by, trade_date, idempotency_key)
+  VALUES ('00000000-0000-0000-0000-00000000000a','70000000-0000-0000-0000-000000000006','30000000-0000-0000-0000-000000000001',
+          '40000000-0000-0000-0000-000000000001','SELL','MARKET',5,'60000000-0000-0000-0000-000000000001',NULL,'2026-11-24','idem-t8aa');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
+  UPDATE trading.order SET state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000006';
+  PERFORM pg_temp.ok('T8aa a person-created order may be submitted by another fund manager (BA-005 scope, checked by the application)');
 END $$;
 
 -- =====================================================================

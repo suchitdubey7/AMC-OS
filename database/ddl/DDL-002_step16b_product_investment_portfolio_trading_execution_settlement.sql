@@ -3,7 +3,7 @@
 -- Target: PostgreSQL 16+.  Applied after DDL-000 v0.9 and DDL-001.  Tested on PostgreSQL 16.15.
 -- Run as a superuser / migration owner:  psql -v ON_ERROR_STOP=1 -f <this file>
 --
--- What this file builds (DA-001 v0.5, Draft):
+-- What this file builds (DA-001 v0.6, Draft):
 --   00  helpers: copies of DDL-001's session-local helpers (make_bitemporal, make_state_machine,
 --       add_provenance), a helper for approved versions (make_vr) and four small generic triggers
 --   01  product     (DA-001 §4.5)
@@ -1545,9 +1545,18 @@ CREATE TRIGGER order_author BEFORE INSERT OR UPDATE ON trading.order
 --   * on insert it defaults to the author; it must name an active human user of the tenant, never a
 --     service identity, so an order an AI assistant proposes names the fund manager who owns it;
 --   * it never changes [ASSUMPTION — owner Q95: how an order is handed to another fund manager];
---   * only the owner may submit the order (DRAFT -> PENDING_COMPLIANCE, FR-D05-015: the fund
---     manager "must submit it"), and only the owner may acknowledge its WARN (tg_warn_ack_check).
-ALTER TABLE trading.order ADD COLUMN owner_user_id uuid NOT NULL;
+--   * only the owner may acknowledge its WARN (tg_warn_ack_check);
+--   * an order an AI assistant drafted (its author is a service identity) is submitted
+--     (DRAFT -> PENDING_COMPLIANCE) only by its owner (PRD-005 FR-D05-015, AC-US-D05-010-1).  An
+--     order a person created may be submitted by any fund manager of the scheme (BA-005 §3 "own"
+--     scope), which the application checks; the database does not check role or scheme scope;
+--   * a service identity never sends an order into the compliance check (submit, AMEND, REROUTE)
+--     and never makes a new version outside DRAFT (ADR-0008: AI reads and proposes only; PRD-005 §7).
+-- Added, filled from created_by, then made NOT NULL, so the same steps work as a migration on a
+-- database that already holds orders.
+ALTER TABLE trading.order ADD COLUMN owner_user_id uuid;
+UPDATE trading.order SET owner_user_id = created_by WHERE owner_user_id IS NULL;
+ALTER TABLE trading.order ALTER COLUMN owner_user_id SET NOT NULL;
 CREATE OR REPLACE FUNCTION trading.tg_order_owner() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -1564,9 +1573,18 @@ BEGIN
   IF NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id THEN
     RAISE EXCEPTION 'IMMUTABLE_RECORD: an order''s owner never changes' USING ERRCODE = '42501';
   END IF;
+  IF ((NEW.state = 'PENDING_COMPLIANCE' AND OLD.state <> 'PENDING_COMPLIANCE')
+      OR (NEW.order_version <> OLD.order_version AND OLD.state <> 'DRAFT'))
+     AND EXISTS (SELECT 1 FROM identity.app_user u
+                  WHERE u.tenant_id = NEW.tenant_id AND u.user_id = platform.current_user_id() AND u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: a service identity cannot submit, amend or re-route order % (ADR-0008)', NEW.order_id
+      USING ERRCODE = '42501';
+  END IF;
   IF OLD.state = 'DRAFT' AND NEW.state = 'PENDING_COMPLIANCE'
-     AND platform.current_user_id() IS DISTINCT FROM NEW.owner_user_id THEN
-    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: only the owner of order % may submit it (FR-D05-015, D-80)', NEW.order_id
+     AND platform.current_user_id() IS DISTINCT FROM NEW.owner_user_id
+     AND EXISTS (SELECT 1 FROM identity.app_user u
+                  WHERE u.tenant_id = NEW.tenant_id AND u.user_id = NEW.created_by AND u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: only the owner of AI-drafted order % may submit it (FR-D05-015)', NEW.order_id
       USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
