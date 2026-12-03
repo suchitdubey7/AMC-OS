@@ -204,3 +204,5 @@ Nothing is Approved yet. v0.9 documents written before this standard are kept as
 | DBT-002 | Step 16b database tests (91 checks, passing) | Draft | WP4 / Step 16b |
 | DDL-003 | Step 16c DDL additions: `compliance`, `risk`, `accounting`, `valuation`, `nav`; the OMS override copy and gate in `trading`; one reconciliation view in `analytics` (tested on PostgreSQL 16) | Draft | WP4 / Step 16c |
 | DBT-003 | Step 16c database tests (157 checks, passing), including the Step 16b tests left open by earlier reviews | Draft | WP4 / Step 16c |
+| DDL-004 | Step 16d DDL additions: `workflow` (without `actor_ref`), `operations` (without corporate actions), `documents`, `investor`; the OMS order-approval copy and gate in `trading`; one reconciliation view in `analytics` (tested on PostgreSQL 16) | Draft | WP4 / Step 16d |
+| DBT-004 | Step 16d database tests (123 checks, passing) | Draft | WP4 / Step 16d |

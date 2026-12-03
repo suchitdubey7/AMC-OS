@@ -276,8 +276,11 @@ END $$;
 -- =====================================================================
 -- T5  Maker-checker / SoD
 -- =====================================================================
+-- DDL-004 (Step 16d): the maker of a request and the approver of a decision are the acting user
+-- (app.user_id), never a typed-in value; decisions are added only while the request is PENDING.
 BEGIN;
 SET LOCAL app.tenant_id = '00000000-0000-0000-0000-00000000000a';
+SET LOCAL app.user_id = '10000000-0000-0000-0000-000000000001';
 INSERT INTO workflow.approval_request (tenant_id, request_id, object_type, object_id, action, maker_user_id, reason)
 VALUES ('00000000-0000-0000-0000-00000000000a','80000000-0000-0000-0000-000000000001','nav.run','90000000-0000-0000-0000-000000000001','nav.run.approve','10000000-0000-0000-0000-000000000001','Daily NAV 19-Nov');
 COMMIT;
@@ -285,6 +288,7 @@ COMMIT;
 DO $$
 BEGIN
   PERFORM set_config('app.tenant_id','00000000-0000-0000-0000-00000000000a', true);
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000001', true);
   BEGIN
     INSERT INTO workflow.approval_decision (tenant_id, request_id, approver_user_id, decision)
     VALUES ('00000000-0000-0000-0000-00000000000a','80000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','APPROVE');
@@ -292,6 +296,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     PERFORM pg_temp.ok('T5a maker cannot approve own request');
   END;
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000009', true);
   BEGIN
     INSERT INTO workflow.approval_decision (tenant_id, request_id, approver_user_id, decision)
     VALUES ('00000000-0000-0000-0000-00000000000a','80000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000009','APPROVE');
@@ -299,6 +304,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     PERFORM pg_temp.ok('T5b AI agent service identity cannot approve');
   END;
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000002', true);
   INSERT INTO workflow.approval_decision (tenant_id, request_id, approver_user_id, decision)
   VALUES ('00000000-0000-0000-0000-00000000000a','80000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','APPROVE');
   PERFORM pg_temp.ok('T5c a different human approver succeeds');
