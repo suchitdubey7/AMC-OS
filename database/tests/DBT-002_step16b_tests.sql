@@ -484,7 +484,7 @@ BEGIN
   PERFORM pg_temp.ok('T8l an acknowledged WARN lets the order go to approval');
 END $$;
 -- D-78 (Q92): only the order's author may acknowledge its WARN; never a service identity.
--- Q93 [ASSUMPTION]: an order whose WARN is not acknowledged is withdrawn by cancelling it.
+-- D-79 (Q93): an order whose WARN is not acknowledged is withdrawn by cancelling it.
 DO $$
 DECLARE c uuid;
 BEGIN
@@ -506,10 +506,10 @@ BEGIN
        VALUES ('00000000-0000-0000-0000-00000000000a','70000000-0000-0000-0000-000000000004',1,'PRE_TRADE','10000000-0000-0000-0000-000000000002','auto')$q$,
     '42501', 'NOT_ORDER_FUND_MANAGER: a service identity');
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
-  PERFORM pg_temp.expect_fail('T8o a user other than the order''s author cannot acknowledge its WARN (D-78)',
+  PERFORM pg_temp.expect_fail('T8o a user other than the order''s owner cannot acknowledge its WARN (D-78, D-80)',
     $q$INSERT INTO trading.warn_acknowledgement (tenant_id, order_id, order_version, check_kind, user_id, reason)
        VALUES ('00000000-0000-0000-0000-00000000000a','70000000-0000-0000-0000-000000000004',1,'PRE_TRADE','10000000-0000-0000-0000-000000000002','seen')$q$,
-    '42501', 'NOT_ORDER_FUND_MANAGER: only the person who created');
+    '42501', 'NOT_ORDER_FUND_MANAGER: only the owner');
   PERFORM pg_temp.expect_fail('T8p without the author''s acknowledgement the WARN order still cannot go to approval',
     $q$UPDATE trading.order SET state = 'PENDING_APPROVAL' WHERE order_id = '70000000-0000-0000-0000-000000000004'$q$,
     '23514', 'COMPLIANCE_OUTCOME');
@@ -517,7 +517,47 @@ BEGIN
     $q$UPDATE trading.order SET state = 'COMPLIANCE_BLOCKED' WHERE order_id = '70000000-0000-0000-0000-000000000004'$q$,
     '23514', 'COMPLIANCE_OUTCOME');
   UPDATE trading.order SET state = 'CANCELLED' WHERE order_id = '70000000-0000-0000-0000-000000000004';
-  PERFORM pg_temp.ok('T8r an order whose WARN is not acknowledged can be withdrawn: PENDING_COMPLIANCE -> CANCELLED (Q93)');
+  PERFORM pg_temp.ok('T8r an order whose WARN is not acknowledged can be withdrawn: PENDING_COMPLIANCE -> CANCELLED (D-79)');
+END $$;
+-- D-80 (Q94): an order has an owner (its fund manager), by default its author; an order an AI
+-- assistant drafts names the fund manager who owns it, and only that owner submits it and
+-- acknowledges its WARN (FR-D05-015).
+DO $$
+DECLARE o uuid;
+BEGIN
+  PERFORM pg_temp.as_a();
+  SELECT owner_user_id INTO o FROM trading.order WHERE order_id = '70000000-0000-0000-0000-000000000004';
+  IF o <> '10000000-0000-0000-0000-000000000002' THEN RAISE EXCEPTION 'T8s FAIL: owner %', o; END IF;
+  PERFORM pg_temp.ok('T8s an order''s owner defaults to its author (D-80)');
+  PERFORM pg_temp.expect_fail('T8t an order''s owner must be a human user, never a service identity',
+    $q$INSERT INTO trading.order (tenant_id, scheme_id, security_id, side, order_type, quantity, decision_id, created_by, owner_user_id, trade_date, idempotency_key)
+       VALUES ('00000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','BUY','MARKET',5,
+               '60000000-0000-0000-0000-000000000001',NULL,'10000000-0000-0000-0000-000000000009','2026-11-24','idem-t8t')$q$,
+    '23514', 'BAD_ORDER_OWNER');
+  -- An AI assistant (service identity) drafts an order owned by fund manager ...0002.
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  INSERT INTO trading.order (tenant_id, order_id, scheme_id, security_id, side, order_type, quantity, decision_id, created_by, owner_user_id, trade_date, idempotency_key)
+  VALUES ('00000000-0000-0000-0000-00000000000a','70000000-0000-0000-0000-000000000005','30000000-0000-0000-0000-000000000001',
+          '40000000-0000-0000-0000-000000000001','BUY','MARKET',15,'60000000-0000-0000-0000-000000000001',NULL,
+          '10000000-0000-0000-0000-000000000002','2026-11-24','idem-t8u');
+  PERFORM pg_temp.expect_fail('T8u only the owner may submit an order; the AI assistant that drafted it may not (FR-D05-015)',
+    $q$UPDATE trading.order SET state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000005'$q$,
+    '42501', 'NOT_ORDER_FUND_MANAGER: only the owner');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
+  PERFORM pg_temp.expect_fail('T8v another human user may not submit it either',
+    $q$UPDATE trading.order SET state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000005'$q$,
+    '42501', 'NOT_ORDER_FUND_MANAGER: only the owner');
+  PERFORM pg_temp.as_a();
+  PERFORM pg_temp.expect_fail('T8w an order''s owner never changes',
+    $q$UPDATE trading.order SET owner_user_id = '10000000-0000-0000-0000-000000000001' WHERE order_id = '70000000-0000-0000-0000-000000000005'$q$,
+    '42501', 'IMMUTABLE_RECORD: an order''s owner');
+  UPDATE trading.order SET state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000005';
+  INSERT INTO trading.compliance_result_ref (tenant_id, order_id, order_version, check_kind, check_result_id, checked_on, outcome)
+  VALUES ('00000000-0000-0000-0000-00000000000a','70000000-0000-0000-0000-000000000005',1,'PRE_TRADE',gen_random_uuid(),'2026-11-24','WARN');
+  INSERT INTO trading.warn_acknowledgement (tenant_id, order_id, order_version, check_kind, user_id, reason)
+  VALUES ('00000000-0000-0000-0000-00000000000a','70000000-0000-0000-0000-000000000005',1,'PRE_TRADE','10000000-0000-0000-0000-000000000002','Reviewed the AI draft');
+  UPDATE trading.order SET state = 'PENDING_APPROVAL' WHERE order_id = '70000000-0000-0000-0000-000000000005';
+  PERFORM pg_temp.ok('T8x the owner submits the AI-drafted order and acknowledges its WARN, so it reaches approval');
 END $$;
 
 -- =====================================================================
