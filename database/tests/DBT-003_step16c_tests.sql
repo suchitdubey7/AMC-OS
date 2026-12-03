@@ -417,6 +417,53 @@ BEGIN
     '23514', 'NO_APPROVED_OVERRIDE');
 END $$;
 
+-- Review STEP-16c round 1: an override must name every BLOCK result of its run (finding 3); the
+-- copy's recorder is the acting user (finding 6).
+BEGIN;
+SELECT pg_temp.as_a();
+INSERT INTO trading.order (tenant_id, order_id, scheme_id, security_id, side, order_type, quantity, decision_id, created_by, trade_date, idempotency_key)
+VALUES ('00000000-0000-0000-0000-00000000000a','70000000-0000-0000-0000-000000000013','30000000-0000-0000-0000-000000000001',
+        '40000000-0000-0000-0000-000000000001','BUY','MARKET',10,'60000000-0000-0000-0000-000000000001',NULL,'2026-11-24','idem-c-t3o');
+UPDATE trading.order SET state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000013';
+INSERT INTO compliance.check_run (tenant_id, check_run_id, check_kind, scheme_id, order_id, order_version, checked_on, engine_version, input_manifest)
+VALUES ('00000000-0000-0000-0000-00000000000a','c3000000-0000-0000-0000-000000000013','PRE_TRADE','30000000-0000-0000-0000-000000000001',
+        '70000000-0000-0000-0000-000000000013',1,'2026-11-24','FE-04@0.1.0','{"snapshot":"s-1"}');
+INSERT INTO compliance.check_result (tenant_id, checked_on, result_id, check_kind, scheme_id, order_id, order_version, rule_id, rule_version,
+                                     outcome, input_hash, check_run_id) VALUES
+ ('00000000-0000-0000-0000-00000000000a','2026-11-24','c4000000-0000-0000-0000-000000000013','PRE_TRADE','30000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000013',1,'c2000000-0000-0000-0000-000000000001',1,'BLOCK','\x01','c3000000-0000-0000-0000-000000000013'),
+ ('00000000-0000-0000-0000-00000000000a','2026-11-24','c4000000-0000-0000-0000-000000000014','PRE_TRADE','30000000-0000-0000-0000-000000000001',
+  '70000000-0000-0000-0000-000000000013',1,'c2000000-0000-0000-0000-000000000001',1,'BLOCK','\x02','c3000000-0000-0000-0000-000000000013');
+UPDATE compliance.check_run SET state = 'COMPLETED' WHERE check_run_id = 'c3000000-0000-0000-0000-000000000013';
+INSERT INTO compliance.pretrade_override (tenant_id, override_id, order_id, order_version, check_run_id, reason)
+VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000013','70000000-0000-0000-0000-000000000013',1,
+        'c3000000-0000-0000-0000-000000000013','Covers only one of two limits');
+INSERT INTO compliance.pretrade_override_result (tenant_id, override_id, checked_on, result_id)
+VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000013','2026-11-24','c4000000-0000-0000-0000-000000000013');
+SELECT pg_temp.as_a('10000000-0000-0000-0000-000000000004');
+INSERT INTO compliance.pretrade_override_approval (tenant_id, override_id, approver_role, approver_user_id, decision)
+VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000013','CCO',NULL,'APPROVE');
+SELECT pg_temp.as_a('10000000-0000-0000-0000-000000000001');
+INSERT INTO compliance.pretrade_override_approval (tenant_id, override_id, approver_role, approver_user_id, decision)
+VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000013','CIO',NULL,'APPROVE');
+COMMIT;
+DO $$
+DECLARE v uuid;
+BEGIN
+  PERFORM pg_temp.as_a();
+  PERFORM pg_temp.expect_fail('T3m an override that does not name every BLOCK result of its run is not approved (FR-D08-024)',
+    $q$UPDATE compliance.pretrade_override SET state = 'APPROVED', approval_request_id = 'f0000000-0000-0000-0000-0000000000c9'
+        WHERE override_id = 'c6000000-0000-0000-0000-000000000013'$q$, '23514', 'RESULT_NOT_NAMED');
+  INSERT INTO compliance.pretrade_override_result (tenant_id, override_id, checked_on, result_id)
+  VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000013','2026-11-24','c4000000-0000-0000-0000-000000000014');
+  UPDATE compliance.pretrade_override SET state = 'APPROVED', approval_request_id = 'f0000000-0000-0000-0000-0000000000c9'
+   WHERE override_id = 'c6000000-0000-0000-0000-000000000013';
+  PERFORM pg_temp.ok('T3n with both BLOCK results named the override is approved');
+  SELECT recorded_by INTO v FROM trading.override_ref WHERE override_id = 'c6000000-0000-0000-0000-000000000001';
+  IF v <> '10000000-0000-0000-0000-000000000002' THEN RAISE EXCEPTION 'T3o FAIL: recorded_by %', v; END IF;
+  PERFORM pg_temp.ok('T3o the OMS copy records the acting user as its recorder');
+END $$;
+
 -- Copies that do not match Compliance's record (EA-003 B2: found by reconciliation, not prevented).
 BEGIN;
 SELECT pg_temp.as_a();
@@ -836,6 +883,17 @@ BEGIN
     $q$UPDATE valuation.fair_value_case SET state = 'APPROVED', decided_value = 87.5, approval_request_id = 'f0000000-0000-0000-0000-0000000000a4',
               deviation_from_agency = true WHERE case_id = 'a3000000-0000-0000-0000-000000000001'$q$,
     '23514', 'new row for relation "fair_value_case" violates check constraint "fair_value_case_decision_ck"');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T8g2 a service identity cannot record a fair-value decision (AGENTS.md §2.1)',
+    $q$UPDATE valuation.fair_value_case SET state = 'APPROVED', decided_value = 120, approval_request_id = 'f0000000-0000-0000-0000-0000000000a4',
+              deviation_from_agency = true, committee_decision_ref = 'VC/X' WHERE case_id = 'a3000000-0000-0000-0000-000000000001'$q$,
+    '42501', 'NOT_A_CHECKER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
+  PERFORM pg_temp.expect_fail('T8g3 the proposer cannot record the fair-value decision',
+    $q$UPDATE valuation.fair_value_case SET state = 'APPROVED', decided_value = 87.5, approval_request_id = 'f0000000-0000-0000-0000-0000000000a4',
+              deviation_from_agency = true, committee_decision_ref = 'VC/2026/11/07' WHERE case_id = 'a3000000-0000-0000-0000-000000000001'$q$,
+    '42501', 'MAKER_CHECKER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
   UPDATE valuation.fair_value_case SET state = 'APPROVED', decided_value = 87.5, approval_request_id = 'f0000000-0000-0000-0000-0000000000a4',
          deviation_from_agency = true, committee_decision_ref = 'VC/2026/11/07'
    WHERE case_id = 'a3000000-0000-0000-0000-000000000001';
@@ -950,6 +1008,14 @@ BEGIN
   PERFORM pg_temp.expect_fail('T9g a run with a failed check cannot be VALIDATED',
     $q$UPDATE nav.nav_run SET state = 'VALIDATED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003'$q$, '23514', 'NAV_GATE');
   UPDATE nav.nav_run SET state = 'VALIDATION_FAILED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003';
+  PERFORM pg_temp.expect_fail('T9h0 the preparer cannot waive the run''s failed check (SOD-02)',
+    $q$UPDATE nav.nav_validation SET outcome = 'WAIVED', waiver_approval_id = 'f0000000-0000-0000-0000-0000000000b1'
+        WHERE nav_run_id = '90000000-0000-0000-0000-000000000003' AND check_code = 'DOD_VS_BENCHMARK'$q$, '42501', 'MAKER_CHECKER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T9h1 a service identity cannot waive a NAV check (BRL-D11-004)',
+    $q$UPDATE nav.nav_validation SET outcome = 'WAIVED', waiver_approval_id = 'f0000000-0000-0000-0000-0000000000b1'
+        WHERE nav_run_id = '90000000-0000-0000-0000-000000000003' AND check_code = 'DOD_VS_BENCHMARK'$q$, '42501', 'NOT_A_CHECKER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
   PERFORM pg_temp.expect_fail('T9h a waiver needs its approval',
     $q$UPDATE nav.nav_validation SET outcome = 'WAIVED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003' AND check_code = 'DOD_VS_BENCHMARK'$q$, '23514');
   PERFORM pg_temp.expect_fail('T9i a PASS check never changes',
@@ -957,9 +1023,12 @@ BEGIN
         WHERE nav_run_id = '90000000-0000-0000-0000-000000000003' AND check_code = 'TB_BALANCED'$q$, '42501', 'IMMUTABLE_RECORD');
   UPDATE nav.nav_validation SET outcome = 'WAIVED', waiver_approval_id = 'f0000000-0000-0000-0000-0000000000b1'
    WHERE nav_run_id = '90000000-0000-0000-0000-000000000003' AND check_code = 'DOD_VS_BENCHMARK';
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
   UPDATE nav.nav_run SET state = 'VALIDATED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003';
   UPDATE nav.nav_run SET state = 'PENDING_APPROVAL' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003';
-  PERFORM pg_temp.ok('T9j a failed check waived with its approval lets the run be VALIDATED');
+  PERFORM pg_temp.ok('T9j a failed check waived with its approval (by another person) lets the run be VALIDATED');
+  PERFORM pg_temp.expect_fail('T9j2 a rejected NAV does not go back to VALIDATION_FAILED; it is CANCELLED and re-run',
+    $q$UPDATE nav.nav_run SET state = 'VALIDATION_FAILED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003'$q$, '23514', 'ILLEGAL_TRANSITION');
   PERFORM pg_temp.expect_fail('T9k a publication is created only after approval',
     $q$INSERT INTO nav.nav_publication (tenant_id, nav_run_id, channel, connection_id, idempotency_key, client_reference)
        VALUES ('00000000-0000-0000-0000-00000000000a','90000000-0000-0000-0000-000000000003','AMFI',gen_random_uuid(),'wf-n3:amfi','N3-AMFI')$q$,
@@ -985,6 +1054,16 @@ BEGIN
   INSERT INTO nav.nav_publication_attempt (tenant_id, publication_id, action, outcome, idempotency_key, client_reference, provider_reference)
   VALUES ('00000000-0000-0000-0000-00000000000a','b0000000-0000-0000-0000-000000000001','ACK','ACKNOWLEDGED','wf-n3:amfi','N3-AMFI','AMFI-ACK-1');
   UPDATE nav.nav_publication SET delivery_state = 'ACKNOWLEDGED' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
+  -- The channel rejects the file; after the cause is fixed it is sent again under the same keys.
+  UPDATE nav.nav_publication SET business_status = 'REJECTED', status_reason = 'Format error' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
+  PERFORM pg_temp.expect_fail('T9o2 a rejected channel blocks PUBLISHED',
+    $q$UPDATE nav.nav_run SET state = 'PUBLISHED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003'$q$, '23514', 'NAV_GATE');
+  PERFORM set_config('app.transition_cause', 'RESEND', true);
+  UPDATE nav.nav_publication SET business_status = 'PENDING', delivery_state = 'READY' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
+  PERFORM set_config('app.transition_cause', '', true);
+  UPDATE nav.nav_publication SET delivery_state = 'SENT' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
+  UPDATE nav.nav_publication SET delivery_state = 'ACKNOWLEDGED' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
+  PERFORM pg_temp.ok('T9o3 a rejected channel is re-sent (RESEND) under the same keys');
   UPDATE nav.nav_publication SET business_status = 'ACCEPTED' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
   UPDATE nav.nav_run SET state = 'PUBLISHED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003';
   PERFORM pg_temp.ok('T9p with every channel acknowledged and accepted the NAV is PUBLISHED');
@@ -1021,6 +1100,10 @@ BEGIN
     $q$INSERT INTO nav.shadow_nav (tenant_id, nav_date, plan_id, shadow_run_id, nav_unrounded, net_assets, units_outstanding, engine_version, input_manifest)
        VALUES ('00000000-0000-0000-0000-00000000000a','2026-11-20','31000000-0000-0000-0000-000000000001',gen_random_uuid(),42.6,997500000,23456789.123456,'FE-01@0.1.0','{}')$q$,
     '23514', 'new row for relation "shadow_nav" violates check constraint "shadow_nav_arithmetic_ck"');
+  INSERT INTO nav.shadow_nav (tenant_id, nav_date, plan_id, shadow_run_id, nav_unrounded, net_assets, units_outstanding, engine_version, input_manifest)
+  VALUES ('00000000-0000-0000-0000-00000000000a','2026-11-20','31000000-0000-0000-0000-000000000001',gen_random_uuid(),42.525001812909,
+          997500000.0000,23456789.123456,'FE-01@0.1.0','{}');
+  PERFORM pg_temp.ok('T9s2 a shadow NAV of 997,500,000.0000 / 23,456,789.123456 = 42.525001812909 is accepted');
   PERFORM pg_temp.expect_fail('T9t a custodian NAV is loaded data, never typed in (D-44)',
     $q$INSERT INTO nav.custodian_nav (tenant_id, nav_date, scheme_id, plan_id, nav_per_unit, net_assets, units_outstanding, approval_request_id)
        VALUES ('00000000-0000-0000-0000-00000000000a','2026-11-20','30000000-0000-0000-0000-000000000001','31000000-0000-0000-0000-000000000001',

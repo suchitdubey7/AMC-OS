@@ -203,4 +203,4 @@ Nothing is Approved yet. v0.9 documents written before this standard are kept as
 | DDL-002 | Step 16b DDL additions: `product`, `investment`, `portfolio`, and the parts of `trading`, `execution`, `settlement` that do not depend on ADR-0020 (tested on PostgreSQL 16) | Draft | WP4 / Step 16b |
 | DBT-002 | Step 16b database tests (91 checks, passing) | Draft | WP4 / Step 16b |
 | DDL-003 | Step 16c DDL additions: `compliance`, `risk`, `accounting`, `valuation`, `nav`; the OMS override copy and gate in `trading`; one reconciliation view in `analytics` (tested on PostgreSQL 16) | Draft | WP4 / Step 16c |
-| DBT-003 | Step 16c database tests (138 checks, passing), including the Step 16b tests left open by earlier reviews | Draft | WP4 / Step 16c |
+| DBT-003 | Step 16c database tests (149 checks, passing), including the Step 16b tests left open by earlier reviews | Draft | WP4 / Step 16c |

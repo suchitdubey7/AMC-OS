@@ -714,7 +714,8 @@ CREATE TRIGGER check_result_rules BEFORE INSERT ON compliance.check_result
 -- (SOD-04).  The database checks: the requester is the acting human user; each approval is by the
 -- acting user, an active human who is neither the requester nor the other approver; the move to
 -- APPROVED needs one APPROVE row for each of the two roles and no REJECT row; a REJECT row is needed
--- for REJECTED.  Whether the approver really holds the CCO / CIO role or a delegation is checked by
+-- for REJECTED.  APPROVED also needs every BLOCK / INDETERMINATE result of the run to be named,
+-- because the OMS then releases the whole order version.  Whether the approver really holds the CCO / CIO role or a delegation is checked by
 -- the application (role scope, Q87).  At most one open or approved override per order version.
 -- States [ASSUMPTION — Q96].
 CREATE TABLE compliance.pretrade_override (
@@ -840,8 +841,13 @@ BEGIN
         RAISE EXCEPTION 'TWO_APPROVALS_NEEDED: override % has % approval(s) and % rejection(s); it needs CCO and CIO approvals by two people (FR-D08-024)',
           NEW.override_id, v_appr, v_rej USING ERRCODE = '23514';
       END IF;
-      IF NOT EXISTS (SELECT 1 FROM compliance.pretrade_override_result x WHERE x.tenant_id = NEW.tenant_id AND x.override_id = NEW.override_id) THEN
-        RAISE EXCEPTION 'NOT_A_BLOCK: override % names no BLOCK result (FR-D08-024)', NEW.override_id USING ERRCODE = '23514';
+      IF EXISTS (SELECT 1 FROM compliance.check_result cr
+                  WHERE cr.tenant_id = NEW.tenant_id AND cr.check_run_id = NEW.check_run_id AND cr.outcome IN ('BLOCK','INDETERMINATE')
+                    AND NOT EXISTS (SELECT 1 FROM compliance.pretrade_override_result x
+                                     WHERE x.tenant_id = cr.tenant_id AND x.override_id = NEW.override_id
+                                       AND x.checked_on = cr.checked_on AND x.result_id = cr.result_id)) THEN
+        RAISE EXCEPTION 'RESULT_NOT_NAMED: override % does not name every BLOCK / INDETERMINATE result of its check run; the OMS releases the whole order version, so each must be named (FR-D08-024)',
+          NEW.override_id USING ERRCODE = '23514';
       END IF;
     ELSIF NEW.state = 'REJECTED' AND v_rej = 0 THEN
       RAISE EXCEPTION 'NO_REJECTION: override % is rejected only by a recorded REJECT decision', NEW.override_id USING ERRCODE = '23514';
@@ -1040,6 +1046,12 @@ CREATE TABLE trading.override_ref (
 );
 CREATE UNIQUE INDEX override_ref_approved_ux ON trading.override_ref (tenant_id, order_id, order_version) WHERE decision = 'APPROVED';
 SELECT pg_temp.make_insert_only('trading.override_ref');
+-- The person or worker that recorded the copy is the acting user, never a typed-in value.  The
+-- copy may be written by the OMS's event consumer (a service identity), so service identities are
+-- not refused here; a copy without a matching Compliance record is found by the reconciliation
+-- view in 07 (owner question Q97).
+CREATE TRIGGER override_ref_actor BEFORE INSERT ON trading.override_ref
+  FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('recorded_by');
 
 -- BRL-D05-007, FR-D08-024: COMPLIANCE_BLOCKED -> OVERRIDE_REQUESTED -> OVERRIDE_APPROVED.  The move
 -- to OVERRIDE_APPROVED needs an APPROVED override decision for the order's CURRENT version (so an
@@ -1725,7 +1737,8 @@ CREATE TABLE accounting.accrual_run (
 SELECT pg_temp.make_engine_run('accounting', 'accrual_run', 'accrual_run_id');
 
 -- Receivable and payable open items (FR-D10-013).  Each change of the outstanding amount or status
--- names the journal batch that explains it (a new batch each time), so the sub-ledger stays tied to
+-- names the journal batch that explains it (a batch of the same scheme, other than the one it named
+-- before; that the batch touches the item's account is the module's check), so the sub-ledger stays tied to
 -- the books (BRL-D10-009).  A write-off is a manual journal (owner decision D-43, maker-checker).
 -- Ageing bands are tenant settings, computed on read.  States [ASSUMPTION — Q96].
 CREATE TABLE accounting.open_item (
@@ -1967,7 +1980,7 @@ CREATE TRIGGER price_override_b_checker BEFORE INSERT OR UPDATE ON valuation.pri
 CREATE OR REPLACE FUNCTION valuation.tg_terms_fixed_after_draft() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE v_free text[] := ARRAY['state','approved_by','approved_at','approval_request_id','decided_value','committee_decision_ref',
-                               'checked_by','checked_at','deviation_from_agency','updated_at','row_version'];
+                               'checked_by','checked_at','deviation_from_agency','decided_by','decided_at','updated_at','row_version'];
 BEGIN
   IF OLD.state NOT IN ('DRAFT','OPEN') AND (to_jsonb(NEW) - v_free) IS DISTINCT FROM (to_jsonb(OLD) - v_free) THEN
     RAISE EXCEPTION 'IMMUTABLE_RECORD: %.% is %; its terms cannot change', TG_TABLE_SCHEMA, TG_TABLE_NAME, OLD.state
@@ -1992,7 +2005,9 @@ INSERT INTO valuation.price_override_transition (from_state, to_state, cause) VA
 -- (the acting user); checked for completeness by another person (Senior Fund Accountant; checker
 -- is the acting human user at EVIDENCE_COMPLETE, not the proposer); decided by the Valuation
 -- Committee - APPROVED needs the committee decision reference, the decided value and the approval
--- request; no delegate (D-45, checked by the application).  States from the WF-035 diagram.
+-- request; no delegate (D-45, checked by the application).  The decision is recorded (decided_by)
+-- by the acting user, an active human who is not the proposer (never a service identity, AGENTS.md
+-- §2.1).  States from the WF-035 diagram.
 CREATE TABLE valuation.fair_value_case (
   tenant_id      uuid NOT NULL,
   case_id        uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -2011,6 +2026,8 @@ CREATE TABLE valuation.fair_value_case (
   decided_value  numeric(24,8) CHECK (decided_value >= 0),
   committee_decision_ref text,
   deviation_from_agency boolean,
+  decided_by     uuid,
+  decided_at     timestamptz,
   approval_request_id uuid,
   created_at     timestamptz NOT NULL DEFAULT now(),
   updated_at     timestamptz NOT NULL DEFAULT now(),
@@ -2019,6 +2036,7 @@ CREATE TABLE valuation.fair_value_case (
   FOREIGN KEY (tenant_id, security_id) REFERENCES master.security (tenant_id, security_id),
   FOREIGN KEY (tenant_id, policy_id, policy_version_no) REFERENCES valuation.valuation_policy (tenant_id, policy_id, version_no),
   CHECK (state NOT IN ('EVIDENCE_COMPLETE','APPROVED','REJECTED') OR checked_by IS NOT NULL),
+  CHECK (state NOT IN ('APPROVED','REJECTED') OR decided_by IS NOT NULL),
   CONSTRAINT fair_value_case_decision_ck CHECK (state <> 'APPROVED' OR (decided_value IS NOT NULL AND committee_decision_ref IS NOT NULL
                                                 AND approval_request_id IS NOT NULL AND deviation_from_agency IS NOT NULL)),
   CHECK (state <> 'REJECTED' OR committee_decision_ref IS NOT NULL)
@@ -2028,6 +2046,8 @@ CREATE TRIGGER fair_value_case_a_proposer BEFORE INSERT OR UPDATE ON valuation.f
   FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('proposed_by');
 CREATE TRIGGER fair_value_case_b_checker BEFORE INSERT OR UPDATE ON valuation.fair_value_case
   FOR EACH ROW EXECUTE FUNCTION platform.tg_set_checker('checked_by', 'state', 'EVIDENCE_COMPLETE', 'proposed_by', 'checked_at');
+CREATE TRIGGER fair_value_case_b_decider BEFORE INSERT OR UPDATE ON valuation.fair_value_case
+  FOR EACH ROW EXECUTE FUNCTION platform.tg_set_checker('decided_by', 'state', 'APPROVED,REJECTED', 'proposed_by', 'decided_at');
 CREATE TRIGGER fair_value_case_c_fixed BEFORE UPDATE ON valuation.fair_value_case
   FOR EACH ROW EXECUTE FUNCTION valuation.tg_terms_fixed_after_draft();
 CREATE OR REPLACE FUNCTION valuation.tg_fair_value_policy() RETURNS trigger
@@ -2268,8 +2288,12 @@ SELECT pg_temp.make_load_run('nav');
 --     an input manifest, which is fixed from then on;
 --   * validations are written while CALCULATED; VALIDATED needs at least one and none FAIL (a FAIL
 --     may be WAIVED with an approval, from VALIDATION_FAILED); VALIDATION_FAILED needs a FAIL;
---   * a re-calculation is a new run (run_no + 1); a failed or rejected run is CANCELLED;
---   * PUBLISHED needs at least one publication and every publication acknowledged and accepted;
+--   * a re-calculation is a new run (run_no + 1); a failed run is CANCELLED, and a run the
+--     approver rejects goes PENDING_APPROVAL -> CANCELLED (EA-007 §10.1 sends a rejected run back to
+--     the preparer; here that means a new run, so nothing is approved unchanged after a rejection);
+--   * PUBLISHED needs at least one publication and every publication that is not CANCELLED
+--     acknowledged and accepted (which channels a tenant must use is its configuration, D-44,
+--     checked by the application [ASSUMPTION — Q96]); a rejected channel is re-sent (RESEND);
 --   * SUPERSEDED needs, by commit, a CORRECTION run that corrects it and is APPROVED or later
 --     (BRL-D11-002).
 ALTER TABLE nav.nav_run
@@ -2291,7 +2315,6 @@ INSERT INTO nav.nav_run_transition (from_state, to_state, cause) VALUES
   ('VALIDATION_FAILED','VALIDATED','STATE_CHANGE'),
   ('VALIDATED','PENDING_APPROVAL','STATE_CHANGE'),
   ('PENDING_APPROVAL','APPROVED','STATE_CHANGE'),
-  ('PENDING_APPROVAL','VALIDATION_FAILED','REJECT'),
   ('APPROVED','PUBLISHING','STATE_CHANGE'),
   ('PUBLISHING','PUBLISHED','STATE_CHANGE'),
   ('PUBLISHED','SUPERSEDED','STATE_CHANGE'),
@@ -2332,7 +2355,7 @@ BEGIN
   END IF;
   IF NEW.state = 'PUBLISHED' THEN
     SELECT count(*), count(*) FILTER (WHERE delivery_state = 'ACKNOWLEDGED' AND business_status = 'ACCEPTED') INTO v_pub, v_ok
-      FROM nav.nav_publication WHERE tenant_id = NEW.tenant_id AND nav_run_id = NEW.nav_run_id;
+      FROM nav.nav_publication WHERE tenant_id = NEW.tenant_id AND nav_run_id = NEW.nav_run_id AND business_status <> 'CANCELLED';
     IF v_pub = 0 OR v_ok < v_pub THEN
       RAISE EXCEPTION 'NAV_GATE: run % has % publication(s), % acknowledged and accepted; it cannot be PUBLISHED', NEW.nav_run_id, v_pub, v_ok
         USING ERRCODE = '23514';
@@ -2371,7 +2394,12 @@ END $$;
 CREATE TRIGGER nav_result_date BEFORE INSERT ON nav.nav_result FOR EACH ROW EXECUTE FUNCTION nav.tg_nav_result_date();
 
 -- Validations (IO): written while the run is CALCULATED; the only later change is FAIL -> WAIVED
--- with a waiver approval, while the run is VALIDATION_FAILED.
+-- with a waiver approval, while the run is VALIDATION_FAILED, by an active human other than the
+-- preparer (waived_by, waived_at added).
+ALTER TABLE nav.nav_validation
+  ADD COLUMN waived_by uuid,
+  ADD COLUMN waived_at timestamptz,
+  ADD CONSTRAINT nav_validation_waiver_ck CHECK ((outcome = 'WAIVED') = (waived_by IS NOT NULL));
 CREATE OR REPLACE FUNCTION nav.tg_nav_validation_rules() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE v_state text;
@@ -2381,6 +2409,7 @@ BEGIN
   END IF;
   SELECT state INTO v_state FROM nav.nav_run WHERE tenant_id = NEW.tenant_id AND nav_run_id = NEW.nav_run_id FOR SHARE;
   IF TG_OP = 'INSERT' THEN
+    NEW.waived_by := NULL; NEW.waived_at := NULL;
     IF v_state IS DISTINCT FROM 'CALCULATED' OR NEW.outcome = 'WAIVED' THEN
       RAISE EXCEPTION 'PARENT_FROZEN: NAV checks are recorded (PASS or FAIL) only while the run is CALCULATED, it is %', coalesce(v_state, 'missing')
         USING ERRCODE = '23514';
@@ -2388,8 +2417,20 @@ BEGIN
     RETURN NEW;
   END IF;
   IF NOT (OLD.outcome = 'FAIL' AND NEW.outcome = 'WAIVED' AND v_state = 'VALIDATION_FAILED'
-          AND (to_jsonb(NEW) - ARRAY['outcome','waiver_approval_id']) = (to_jsonb(OLD) - ARRAY['outcome','waiver_approval_id'])) THEN
+          AND (to_jsonb(NEW) - ARRAY['outcome','waiver_approval_id','waived_by','waived_at'])
+            = (to_jsonb(OLD) - ARRAY['outcome','waiver_approval_id','waived_by','waived_at'])) THEN
     RAISE EXCEPTION 'IMMUTABLE_RECORD: a NAV check changes only from FAIL to WAIVED, while the run is VALIDATION_FAILED' USING ERRCODE = '42501';
+  END IF;
+  -- A waiver overrides a NAV control: it is given by an active human (never a service identity,
+  -- BRL-D11-004) who is not the run's preparer, and recorded with who and when.
+  NEW.waived_by := platform.current_user_id();
+  NEW.waived_at := clock_timestamp();
+  IF NEW.waived_by IS NULL OR NOT EXISTS (SELECT 1 FROM identity.app_user u WHERE u.tenant_id = NEW.tenant_id
+                                            AND u.user_id = NEW.waived_by AND u.status = 'ACTIVE' AND NOT u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_A_CHECKER: a NAV check is waived only by an active human user (BRL-D11-004)' USING ERRCODE = '42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM nav.nav_run r WHERE r.tenant_id = NEW.tenant_id AND r.nav_run_id = NEW.nav_run_id AND r.prepared_by = NEW.waived_by) THEN
+    RAISE EXCEPTION 'MAKER_CHECKER: the preparer of NAV run % cannot waive its checks (SOD-02)', NEW.nav_run_id USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
 END $$;
@@ -2481,8 +2522,13 @@ INSERT INTO nav.nav_publication_business_transition (from_state, to_state, cause
   ('(NEW)','PENDING','CREATE'),
   ('PENDING','ACCEPTED','STATE_CHANGE'),
   ('PENDING','REJECTED','STATE_CHANGE'),
-  ('PENDING','CANCELLED','STATE_CHANGE');
--- The history tables key on publication_id; it must be a key the history can point at.
+  ('PENDING','CANCELLED','STATE_CHANGE'),
+  -- A channel that rejected the NAV is sent again after the cause is fixed: the business status
+  -- goes back to PENDING and the delivery state to READY in the same update (cause RESEND), under
+  -- the same keys (INT-001 OUT2); each send is an attempt row.  [ASSUMPTION — Q96]
+  ('REJECTED','PENDING','RESEND');
+INSERT INTO nav.nav_publication_delivery_transition (from_state, to_state, cause) VALUES
+  ('ACKNOWLEDGED','READY','RESEND');
 CREATE TABLE nav.nav_publication_attempt (
   tenant_id     uuid NOT NULL,
   attempt_id    uuid NOT NULL DEFAULT gen_random_uuid(),
