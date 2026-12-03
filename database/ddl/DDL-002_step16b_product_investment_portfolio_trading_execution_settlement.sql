@@ -3,7 +3,7 @@
 -- Target: PostgreSQL 16+.  Applied after DDL-000 v0.9 and DDL-001.  Tested on PostgreSQL 16.15.
 -- Run as a superuser / migration owner:  psql -v ON_ERROR_STOP=1 -f <this file>
 --
--- What this file builds (DA-001 v0.4, Draft):
+-- What this file builds (DA-001 v0.5, Draft):
 --   00  helpers: copies of DDL-001's session-local helpers (make_bitemporal, make_state_machine,
 --       add_provenance), a helper for approved versions (make_vr) and four small generic triggers
 --   01  product     (DA-001 §4.5)
@@ -1404,7 +1404,10 @@ INSERT INTO trading.order_state_transition (from_state, to_state, cause) VALUES
   ('(NEW)','DRAFT','CREATE'),
   ('COMPLIANCE_BLOCKED','PENDING_COMPLIANCE','AMEND'),
   ('PENDING_APPROVAL','PENDING_COMPLIANCE','AMEND'),
-  ('REJECTED_BY_BROKER','PENDING_COMPLIANCE','REROUTE');
+  ('REJECTED_BY_BROKER','PENDING_COMPLIANCE','REROUTE'),
+  -- [ASSUMPTION — owner Q93] an order whose compliance WARN is not acknowledged (or that is no
+  -- longer wanted before its check ends) is withdrawn by cancelling it from PENDING_COMPLIANCE.
+  ('PENDING_COMPLIANCE','CANCELLED','STATE_CHANGE');
 COMMENT ON TABLE trading.order_state_transition IS
   'Product-level list of allowed order moves with cause (DA-001 M3, M14, DM-5, DM-6). No tenant column; read-only for application roles.';
 
@@ -1498,7 +1501,12 @@ BEGIN
   -- PRD-005 §10: a WARN needs a person's acknowledgement):
   --   PENDING_COMPLIANCE -> PENDING_APPROVAL  : PASS, or WARN with a warn_acknowledgement
   --   PENDING_COMPLIANCE -> COMPLIANCE_BLOCKED: BLOCK or INDETERMINATE
-  --   OVERRIDE_APPROVED  -> PENDING_APPROVAL  : BLOCK or INDETERMINATE (the override covers it)
+  --   OVERRIDE_APPROVED  -> PENDING_APPROVAL  : BLOCK or INDETERMINATE
+-- Not yet checked here (DA-001 §11): the override moves COMPLIANCE_BLOCKED -> OVERRIDE_REQUESTED ->
+-- OVERRIDE_APPROVED are plain state changes until Step 16c ties OVERRIDE_APPROVED to an approved
+-- compliance.pretrade_override for the current order version (BRL-D05-007, two approvers); and the
+-- outcome is the copy the OMS wrote in trading.compliance_result_ref, not yet compared with
+-- compliance.check_result (also Step 16c).
   IF OLD.state IN ('PENDING_COMPLIANCE','OVERRIDE_APPROVED') AND NEW.state IN ('PENDING_APPROVAL','COMPLIANCE_BLOCKED') THEN
     SELECT r.outcome INTO v_outcome FROM trading.compliance_result_ref r
      WHERE r.tenant_id = NEW.tenant_id AND r.order_id = NEW.order_id
@@ -1526,6 +1534,10 @@ END $$;
 DROP TRIGGER order_state_machine ON trading.order;
 CREATE TRIGGER order_state_machine BEFORE INSERT OR UPDATE ON trading.order
   FOR EACH ROW EXECUTE FUNCTION trading.tg_order_state();
+-- The order's author (created_by) is the acting user, never a typed-in value (D-78: the author is
+-- the order's fund manager, who alone may acknowledge a WARN).  Fires before order_state_machine.
+CREATE TRIGGER order_author BEFORE INSERT OR UPDATE ON trading.order
+  FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('created_by');
 
 CREATE OR REPLACE FUNCTION trading.tg_order_version_row() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -1609,9 +1621,22 @@ CREATE TABLE trading.warn_acknowledgement (
 SELECT pg_temp.make_insert_only('trading.warn_acknowledgement');
 CREATE TRIGGER warn_acknowledgement_actor BEFORE INSERT ON trading.warn_acknowledgement
   FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('user_id');
+-- PRD-005 BRL-D05-006, owner decision D-78 (Q92): only the order's fund manager — the person who
+-- created the order — may acknowledge its WARN; a service identity (AI agent, job) never may
+-- (AGENTS.md §2.1).  user_id is the acting user (warn_acknowledgement_actor fires first).
 CREATE OR REPLACE FUNCTION trading.tg_warn_ack_check() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF EXISTS (SELECT 1 FROM identity.app_user u
+              WHERE u.tenant_id = NEW.tenant_id AND u.user_id = NEW.user_id AND u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: a service identity cannot acknowledge a compliance WARN'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM trading.order o
+                  WHERE o.tenant_id = NEW.tenant_id AND o.order_id = NEW.order_id AND o.created_by = NEW.user_id) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: only the person who created order % may acknowledge its WARN (D-78)', NEW.order_id
+      USING ERRCODE = '42501';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM trading.compliance_result_ref r
                   WHERE r.tenant_id = NEW.tenant_id AND r.order_id = NEW.order_id AND r.order_version = NEW.order_version
                     AND r.check_kind = NEW.check_kind AND r.outcome = 'WARN') THEN
@@ -2310,7 +2335,15 @@ CREATE OR REPLACE FUNCTION settlement.tg_valid_on_date() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE v_date date;
 BEGIN
+  -- Take the same key lock as a new version, END or RETRACT of the account / SSI (BT-3), so a closure
+  -- committing at the same moment is either seen here or is refused (KEY_BUSY) and retried after this send.
   IF TG_TABLE_NAME = 'payment_instruction' THEN
+    PERFORM platform.bt_lock_key('settlement.scheme_bank_account_version', ARRAY['tenant_id','account_id'],
+                                 jsonb_build_object('tenant_id', NEW.tenant_id, 'account_id', NEW.account_id));
+    IF NEW.beneficiary_ssi_id IS NOT NULL THEN
+      PERFORM platform.bt_lock_key('settlement.ssi_version', ARRAY['tenant_id','ssi_id'],
+                                   jsonb_build_object('tenant_id', NEW.tenant_id, 'ssi_id', NEW.beneficiary_ssi_id));
+    END IF;
     v_date := NEW.value_date;
     IF NOT EXISTS (SELECT 1 FROM settlement.scheme_bank_account_version v WHERE v.tenant_id = NEW.tenant_id
                       AND v.account_id = NEW.account_id AND v.superseded_at IS NULL AND v.valid_period @> v_date) THEN
@@ -2321,6 +2354,8 @@ BEGIN
       RAISE EXCEPTION 'NOT_VALID_ON_DATE: SSI % has no current version on %', NEW.beneficiary_ssi_id, v_date USING ERRCODE = '23514';
     END IF;
   ELSIF NEW.ssi_id IS NOT NULL THEN
+    PERFORM platform.bt_lock_key('settlement.ssi_version', ARRAY['tenant_id','ssi_id'],
+                                 jsonb_build_object('tenant_id', NEW.tenant_id, 'ssi_id', NEW.ssi_id));
     SELECT settlement_date INTO v_date FROM settlement.trade WHERE tenant_id = NEW.tenant_id AND trade_id = NEW.trade_id;
     IF NOT EXISTS (SELECT 1 FROM settlement.ssi_version v WHERE v.tenant_id = NEW.tenant_id
                       AND v.ssi_id = NEW.ssi_id AND v.superseded_at IS NULL AND v.valid_period @> v_date) THEN
