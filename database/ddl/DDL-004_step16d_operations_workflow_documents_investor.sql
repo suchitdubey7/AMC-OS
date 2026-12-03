@@ -807,22 +807,28 @@ INSERT INTO operations.file_load_transition (from_state, to_state, cause) VALUES
 CREATE OR REPLACE FUNCTION operations.tg_file_load_finished() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  -- Only the identity that registered a load ends it (review STEP-16d round 2, finding 2).
+  IF NEW.state <> OLD.state AND platform.current_user_id() IS DISTINCT FROM OLD.registered_by THEN
+    RAISE EXCEPTION 'NOT_THE_LOADER: only the identity that registered this load of file % ends it', OLD.file_id USING ERRCODE = '42501';
+  END IF;
   IF NEW.state <> OLD.state THEN NEW.finished_at := clock_timestamp(); ELSE NEW.finished_at := OLD.finished_at; END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER file_load_d_finished BEFORE UPDATE ON operations.file_load
   FOR EACH ROW EXECUTE FUNCTION operations.tg_file_load_finished();
 
--- LOADED needs at least one registered load of the file and none still STARTED (§3.3).
+-- LOADED needs at least one FINISHED load of the file and none STARTED or FAILED (§3.3: "every load
+-- run from the file has finished"); a file with a failed load is not LOADED - it is re-loaded by a
+-- new registration of the module, or QUARANTINED [ASSUMPTION — owner Q99].
 CREATE OR REPLACE FUNCTION operations.tg_inbound_file_loaded() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE v_open int; v_done int;
 BEGIN
   IF NEW.parse_status = 'LOADED' AND OLD.parse_status <> 'LOADED' THEN
-    SELECT count(*) FILTER (WHERE state = 'STARTED'), count(*) FILTER (WHERE state <> 'STARTED') INTO v_open, v_done
+    SELECT count(*) FILTER (WHERE state <> 'FINISHED'), count(*) FILTER (WHERE state = 'FINISHED') INTO v_open, v_done
       FROM operations.file_load WHERE tenant_id = NEW.tenant_id AND file_id = NEW.file_id;
     IF v_open > 0 OR v_done = 0 THEN
-      RAISE EXCEPTION 'LOAD_NOT_FINISHED: file % has % running and % finished load(s)', NEW.file_id, v_open, v_done
+      RAISE EXCEPTION 'LOAD_NOT_FINISHED: file % has % running or failed and % finished load(s)', NEW.file_id, v_open, v_done
         USING ERRCODE = '23514';
     END IF;
   END IF;
@@ -1239,15 +1245,19 @@ INSERT INTO operations.exception_transition (from_state, to_state, cause) VALUES
 -- past the other; a critical exception for a day already closed is refused - it is raised on the
 -- current business date instead (review STEP-16d round 1, finding 8) [DES].  Whether an item is
 -- critical is set by the application from the tenant's critical categories (BRL-D12-007); the
--- database only keeps it from being lowered.
+-- database keeps it fixed once raised.  Remaining gap: a critical exception for an earlier open day
+-- inserted at the same moment as a later day's close takes a different date lock; the next close
+-- catches it (its gate counts every date up to its own).
 CREATE OR REPLACE FUNCTION operations.tg_exception_day_open() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.is_critical THEN
     PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || '|day|' || NEW.business_date::text, 0));
-    IF EXISTS (SELECT 1 FROM operations.day_close WHERE tenant_id = NEW.tenant_id AND business_date = NEW.business_date
+    -- Refused when its own day or any later day is already closed (that close would have been
+    -- refused with it open; review STEP-16d round 2, finding 4).
+    IF EXISTS (SELECT 1 FROM operations.day_close WHERE tenant_id = NEW.tenant_id AND business_date >= NEW.business_date
                                                     AND state = 'CLOSED') THEN
-      RAISE EXCEPTION 'DAY_CLOSED: % is closed; raise the critical exception on the current business date', NEW.business_date
+      RAISE EXCEPTION 'DAY_CLOSED: % or a later day is closed; raise the critical exception on the current business date', NEW.business_date
         USING ERRCODE = '23514';
     END IF;
   END IF;

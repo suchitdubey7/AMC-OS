@@ -465,6 +465,43 @@ BEGIN
   PERFORM pg_temp.ok('T2h the reconciliation view lists a copy with no request and one naming an unknown configuration version (Q97)');
 END $$;
 
+DO $$
+DECLARE v_in uuid; v_other uuid; n_in int; n_other int;
+BEGIN
+  -- The view flags a within-authority copy whose configuration version is not the one in force on
+  -- the decision date (D-77), and not one that is (review STEP-16d round 2, finding 3).
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
+  v_in := platform.config_version_in_force('00000000-0000-0000-0000-00000000000a', platform.today_ist());
+  SELECT config_version_id INTO v_other FROM platform.config_version
+   WHERE status IN ('APPROVED','EFFECTIVE','SUPERSEDED') AND config_version_id IS DISTINCT FROM v_in LIMIT 1;
+  IF v_in IS NULL OR v_other IS NULL THEN RAISE EXCEPTION 'T2i FAIL: test data has no two approved configuration versions'; END IF;
+  INSERT INTO trading.approval_ref (tenant_id, order_id, order_version, basis, config_version_id, decision, decided_at)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000002003',2,'WITHIN_AUTHORITY',v_other,'APPROVED','2030-01-01');
+  SELECT count(*) INTO n_other FROM analytics.order_approval_mismatch
+   WHERE order_id = 'd4000000-0000-0000-0000-000000002003' AND order_version = 2 AND issue = 'CONFIG_VERSION_NOT_IN_FORCE';
+  IF n_other <> 1 THEN RAISE EXCEPTION 'T2i FAIL: a version not in force is not flagged'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM trading.approval_ref WHERE order_id = 'd4000000-0000-0000-0000-000000002003' AND order_version = 2
+                    AND decided_at > now() - interval '1 hour' AND decided_at <= clock_timestamp()) THEN
+    RAISE EXCEPTION 'T2i FAIL: decided_at typed in';
+  END IF;
+  PERFORM pg_temp.ok('T2i a within-authority copy naming a version not in force is flagged; its time is set by the database');
+  RAISE EXCEPTION 'ROLLBACK_T2J';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'ROLLBACK_T2J' THEN RAISE; END IF;
+END $$;
+
+DO $$
+DECLARE v_in uuid; n int;
+BEGIN
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
+  v_in := platform.config_version_in_force('00000000-0000-0000-0000-00000000000a', platform.today_ist());
+  INSERT INTO trading.approval_ref (tenant_id, order_id, order_version, basis, config_version_id, decision, decided_at)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000002003',2,'WITHIN_AUTHORITY',v_in,'APPROVED',now());
+  SELECT count(*) INTO n FROM analytics.order_approval_mismatch WHERE order_id = 'd4000000-0000-0000-0000-000000002003' AND order_version = 2;
+  IF n <> 0 THEN RAISE EXCEPTION 'T2j FAIL: the version in force is flagged'; END IF;
+  PERFORM pg_temp.ok('T2j a within-authority copy naming the version in force is not flagged');
+END $$;
+
 -- =====================================================================
 -- T3  Operations: connections, files, reconciliation, breaks, exceptions, day close (§4.16)
 -- =====================================================================
@@ -501,7 +538,15 @@ BEGIN
   UPDATE operations.file_load SET state = 'FINISHED' WHERE module_code = 'D12' AND file_id = 'd4000000-0000-0000-0000-000000003001';
   PERFORM pg_temp.expect_fail('T3e2 LOADED is refused while any module''s load of the file (here Settlement''s) is still running',
     $q$UPDATE operations.inbound_file SET parse_status = 'LOADED' WHERE file_id = 'd4000000-0000-0000-0000-000000003001'$q$, '23514',
-    'LOAD_NOT_FINISHED: file d4000000-0000-0000-0000-000000003001 has 1 running and 1 finished');
+    'LOAD_NOT_FINISHED: file d4000000-0000-0000-0000-000000003001 has 1 running or failed and 1 finished');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
+  PERFORM pg_temp.expect_fail('T3e3 only the identity that registered a load ends it',
+    $q$UPDATE operations.file_load SET state = 'FAILED' WHERE module_code = 'D07' AND file_id = 'd4000000-0000-0000-0000-000000003001'$q$,
+    '42501', 'NOT_THE_LOADER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T3e4 a file whose load failed is not LOADED',
+    $q$UPDATE operations.file_load SET state = 'FAILED' WHERE module_code = 'D07' AND file_id = 'd4000000-0000-0000-0000-000000003001';
+       UPDATE operations.inbound_file SET parse_status = 'LOADED' WHERE file_id = 'd4000000-0000-0000-0000-000000003001'$q$, '23514', 'LOAD_NOT_FINISHED');
   UPDATE operations.file_load SET state = 'FINISHED' WHERE module_code = 'D07' AND file_id = 'd4000000-0000-0000-0000-000000003001';
   UPDATE operations.inbound_file SET parse_status = 'LOADED' WHERE file_id = 'd4000000-0000-0000-0000-000000003001';
   PERFORM pg_temp.ok('T3f once every registered load is finished the file is LOADED, without reading other modules'' tables (EA-003 B2)');
@@ -689,6 +734,9 @@ BEGIN
   PERFORM pg_temp.expect_fail('T3aj a critical exception is not raised on a day already closed',
     $q$INSERT INTO operations.exception (tenant_id, business_date, source_module, category, is_critical, description)
        VALUES ('00000000-0000-0000-0000-00000000000a','2026-12-01','D12','FILE_MISSING',true,'late find')$q$, '23514', 'DAY_CLOSED');
+  PERFORM pg_temp.expect_fail('T3ak nor backdated to an earlier open day once a later day is closed',
+    $q$INSERT INTO operations.exception (tenant_id, business_date, source_module, category, is_critical, description)
+       VALUES ('00000000-0000-0000-0000-00000000000a','2026-11-30','D12','FILE_MISSING',true,'backdated')$q$, '23514', 'DAY_CLOSED');
 END $$;
 
 -- =====================================================================
