@@ -841,8 +841,9 @@ SELECT pg_temp.make_vr_checked('distribution', 'incentive_rule', ARRAY['rule_id'
 -- * at most one current (APPROVED or PAID) run per month; a correction before payment is a
 --   superseding run of the same month (supersedes_run_id) and approving it moves the old run to
 --   SUPERSEDED in the same transaction; a PAID run is never superseded (corrections after payment
---   are adjustment and claw-back lines in a later month, FR-D14-021).  SUPERSEDED is reached only
---   that way.
+--   are adjustment and claw-back lines in a later month, FR-D14-021), and neither is a run with a
+--   payment file that is not CANCELLED or REJECTED (it may already be paid by the bank; review
+--   STEP-16e round 1, finding 1).  SUPERSEDED is reached only that way.
 DROP INDEX distribution.commission_run_live_ux;
 ALTER TABLE distribution.commission_run DROP CONSTRAINT commission_run_status_check;
 ALTER TABLE distribution.commission_run
@@ -885,6 +886,18 @@ INSERT INTO distribution.commission_run_transition (from_state, to_state, cause)
   ('CALCULATED','APPROVED','STATE_CHANGE'),
   ('APPROVED','PAID','STATE_CHANGE'),
   ('APPROVED','SUPERSEDED','STATE_CHANGE');
+-- A run with a payment file that is not CANCELLED or REJECTED is in payment and is never superseded.
+-- The run row is locked by the caller (FOR UPDATE at approval) and a payment file is created only
+-- with the run read FOR SHARE (payment_file_c_run_approved), so the two cannot pass each other.
+CREATE OR REPLACE FUNCTION distribution.check_not_in_payment(p_tenant uuid, p_run uuid) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM distribution.payment_file f WHERE f.tenant_id = p_tenant AND f.run_id = p_run
+                AND f.business_status NOT IN ('CANCELLED','REJECTED')) THEN
+    RAISE EXCEPTION 'RUN_IN_PAYMENT: run % has a payment file that is not cancelled or rejected; it cannot be superseded', p_run
+      USING ERRCODE = '23514';
+  END IF;
+END $$;
 CREATE OR REPLACE FUNCTION distribution.tg_commission_run_rules() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -900,6 +913,7 @@ BEGIN
         RAISE EXCEPTION 'NOTHING_TO_SUPERSEDE: run % is not an approved, unpaid run of %', NEW.supersedes_run_id, NEW.period_month
           USING ERRCODE = '23514';
       END IF;
+      PERFORM distribution.check_not_in_payment(NEW.tenant_id, NEW.supersedes_run_id);
     END IF;
     RETURN NEW;
   END IF;
@@ -929,6 +943,7 @@ BEGIN
       RAISE EXCEPTION 'NOTHING_TO_SUPERSEDE: run % is % and cannot be superseded', NEW.supersedes_run_id, v_old.status
         USING ERRCODE = '23514';
     END IF;
+    PERFORM distribution.check_not_in_payment(NEW.tenant_id, NEW.supersedes_run_id);
   END IF;
   RETURN NEW;
 END $$;
@@ -951,7 +966,9 @@ CREATE TRIGGER commission_run_supersede AFTER UPDATE ON distribution.commission_
 --   TRAIL       AUM-days x rate version (BRL-D14-004): names the exact commission_rate version and
 --               carries its rate; DDL-000's arithmetic CHECKs stay;
 --   INCENTIVE   names the approved incentive rule version and the eligible transaction (FR-D14-019);
---   CLAWBACK    a negative line linked to the original line (FR-D14-024);
+--   CLAWBACK    linked to the original line (FR-D14-024): the amount recovered is in the clawback
+--               column (gross 0), so it shows as its own statement figure; every other line has
+--               clawback 0, so a claw-back is never counted twice (review STEP-16e round 1, finding 8);
 --   ADJUSTMENT  a correction after payment, linked to the original line (FR-D14-021).
 -- Line types are [ASSUMPTION — owner Q102; the FE-09 specification (Step 23) fixes the list].
 -- A claw-back or adjustment points at a line of an earlier PAID run of the same distributor and
@@ -985,7 +1002,8 @@ ALTER TABLE distribution.commission_line
   ADD CONSTRAINT commission_line_incentive_ck CHECK ((line_type = 'INCENTIVE') = (incentive_rule_id IS NOT NULL AND eligible_txn_ref IS NOT NULL)),
   ADD CONSTRAINT commission_line_adjusts_ck CHECK ((line_type IN ('CLAWBACK','ADJUSTMENT')) = (adjusts_line_id IS NOT NULL)),
   ADD CONSTRAINT commission_line_reason_ck CHECK (line_type NOT IN ('CLAWBACK','ADJUSTMENT') OR length(btrim(coalesce(reason, ''))) > 0),
-  ADD CONSTRAINT commission_line_clawback_ck CHECK (line_type <> 'CLAWBACK' OR gross_commission < 0);
+  ADD CONSTRAINT commission_line_clawback_ck CHECK (CASE WHEN line_type = 'CLAWBACK' THEN gross_commission = 0 AND clawback > 0
+                                                          ELSE clawback = 0 END);
 CREATE UNIQUE INDEX commission_line_trail_ux ON distribution.commission_line (tenant_id, run_id, distributor_id, plan_id)
   WHERE line_type = 'TRAIL';
 CREATE UNIQUE INDEX commission_line_incentive_ux ON distribution.commission_line (tenant_id, run_id, eligible_txn_ref)
@@ -995,16 +1013,24 @@ CREATE TRIGGER commission_line_a_run_draft BEFORE INSERT ON distribution.commiss
   FOR EACH ROW EXECUTE FUNCTION platform.tg_parent_state_guard('distribution.commission_run', 'status', 'DRAFT', 'tenant_id', 'run_id');
 CREATE OR REPLACE FUNCTION distribution.tg_commission_line_rules() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE v_rate numeric; v_rule text; v_orig record; v_month date;
+DECLARE v_rate distribution.commission_rate%ROWTYPE; v_rule text; v_orig record; v_month date;
 BEGIN
+  SELECT period_month INTO v_month FROM distribution.commission_run WHERE tenant_id = NEW.tenant_id AND run_id = NEW.run_id;
   IF NEW.line_type = 'TRAIL' THEN
-    SELECT trail_pct_pa INTO v_rate FROM distribution.commission_rate
+    -- FOR SHARE: the version cannot be corrected (superseded) while this line is uncommitted.
+    SELECT * INTO v_rate FROM distribution.commission_rate
      WHERE tenant_id = NEW.tenant_id AND structure_code = NEW.structure_code AND plan_id = NEW.plan_id
        AND distributor_category = NEW.distributor_category AND valid_period = NEW.rate_valid_period
-       AND recorded_at = NEW.rate_recorded_at;
-    IF v_rate IS DISTINCT FROM NEW.trail_pct_pa THEN
-      RAISE EXCEPTION 'RATE_MISMATCH: the line''s rate % is not the cited rate version''s rate %', NEW.trail_pct_pa, v_rate
+       AND recorded_at = NEW.rate_recorded_at FOR SHARE;
+    IF v_rate.trail_pct_pa IS DISTINCT FROM NEW.trail_pct_pa THEN
+      RAISE EXCEPTION 'RATE_MISMATCH: the line''s rate % is not the cited rate version''s rate %', NEW.trail_pct_pa, v_rate.trail_pct_pa
         USING ERRCODE = '23514';
+    END IF;
+    -- Only a current version in force during the run's month (FR-D14-021; a corrected rate forces a
+    -- superseding run, BRL-D14-005; review STEP-16e round 1, finding 2).
+    IF v_rate.superseded_at IS NOT NULL
+       OR NOT (v_rate.valid_period && daterange(v_month, (v_month + interval '1 month')::date)) THEN
+      RAISE EXCEPTION 'RATE_NOT_IN_FORCE: the cited rate version is superseded or not in force in %', v_month USING ERRCODE = '23514';
     END IF;
   ELSIF NEW.line_type = 'INCENTIVE' THEN
     SELECT status INTO v_rule FROM distribution.incentive_rule
@@ -1016,7 +1042,6 @@ BEGIN
     SELECT l.distributor_id, l.plan_id, r.status, r.period_month INTO v_orig
       FROM distribution.commission_line l JOIN distribution.commission_run r ON r.tenant_id = l.tenant_id AND r.run_id = l.run_id
      WHERE l.tenant_id = NEW.tenant_id AND l.line_id = NEW.adjusts_line_id;
-    SELECT period_month INTO v_month FROM distribution.commission_run WHERE tenant_id = NEW.tenant_id AND run_id = NEW.run_id;
     IF (v_orig.distributor_id, v_orig.plan_id) IS DISTINCT FROM (NEW.distributor_id, NEW.plan_id)
        OR v_orig.status IS DISTINCT FROM 'PAID' OR v_orig.period_month >= v_month THEN
       RAISE EXCEPTION 'BAD_ADJUSTMENT: a % line adjusts a line of an earlier PAID run of the same distributor and plan',
@@ -1194,7 +1219,11 @@ CREATE TRIGGER dispute_e_line BEFORE INSERT ON distribution.dispute FOR EACH ROW
 
 -- Commission payment files, where the AMC sends them (§3.5, INT-001 §6, class A2).  Released by at
 -- least two bank-mandate signatories (SOD-07): the approval request is a Workflow request whose
--- chain needs two approvers.  Only for an APPROVED run.  Delivery state and business status are
+-- chain needs two approvers; the database stores the request reference and the view
+-- analytics.commission_payment_mismatch lists any file whose request is missing, not approved, for
+-- another object or with fewer than two approvers (Workflow's record, EA-003 B2).  A file is created
+-- by a person, never a service identity, and a run has at most one live file (not CANCELLED or
+-- REJECTED) (review STEP-16e round 1, finding 1).  Only for an APPROVED run.  Delivery state and business status are
 -- separate state machines; keys and terms never change (OUT2); PAID / REJECTED only after the
 -- bank acknowledged the file; a file is CANCELLED only before it was ever sent, by a person, with
 -- a reason.  A rejected payment is re-released as a new file under a new approval (PRD-014 §9).
@@ -1227,7 +1256,9 @@ CREATE TABLE distribution.payment_file (
 );
 CREATE TRIGGER payment_file_version BEFORE UPDATE ON distribution.payment_file FOR EACH ROW EXECUTE FUNCTION platform.tg_bump_version();
 CREATE TRIGGER payment_file_a_actor BEFORE INSERT OR UPDATE ON distribution.payment_file
-  FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('created_by');
+  FOR EACH ROW EXECUTE FUNCTION platform.tg_set_person('created_by');
+CREATE UNIQUE INDEX payment_file_one_live_ux ON distribution.payment_file (tenant_id, run_id)
+  WHERE business_status NOT IN ('CANCELLED','REJECTED');
 CREATE TRIGGER payment_file_b_keys_fixed BEFORE UPDATE ON distribution.payment_file
   FOR EACH ROW EXECUTE FUNCTION platform.tg_instruction_keys_fixed();
 CREATE TRIGGER payment_file_c_run_approved BEFORE INSERT ON distribution.payment_file
@@ -1655,6 +1686,9 @@ CREATE TRIGGER allocation_key_weights BEFORE UPDATE ON finance.allocation_key
 -- APPROVED and in force for the month when the run is requested (a missing key blocks the run,
 -- FR-D15-016); inputs never change once the run started (platform.tg_run_fixed).
 --   (NEW) -> REQUESTED -> RUNNING -> COMPLETED | FAILED;  COMPLETED -> SUPERSEDED
+-- One COMPLETED run per kind and month.  A re-run (run_no > 1) supersedes a COMPLETED run of the
+-- same kind and month; when it completes, the old run becomes SUPERSEDED in the same transaction,
+-- and SUPERSEDED is reached only that way (review STEP-16e round 1, finding 5).
 CREATE TABLE finance.calc_run (
   tenant_id        uuid NOT NULL,
   calc_run_id      uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -1679,13 +1713,23 @@ CREATE TABLE finance.calc_run (
   FOREIGN KEY (tenant_id, supersedes_run_id) REFERENCES finance.calc_run (tenant_id, calc_run_id),
   FOREIGN KEY (tenant_id, key_code, key_version_no) REFERENCES finance.allocation_key (tenant_id, key_code, version_no),
   CHECK ((run_no = 1) = (supersedes_run_id IS NULL)),
-  CHECK ((run_kind = 'ALLOCATION') = (key_code IS NOT NULL AND key_version_no IS NOT NULL))
+  CHECK ((run_kind = 'ALLOCATION') = (key_code IS NOT NULL AND key_version_no IS NOT NULL)),
+  CHECK (supersedes_run_id <> calc_run_id),
+  CONSTRAINT calc_run_one_current EXCLUDE USING btree (tenant_id WITH =, run_kind WITH =, period_month WITH =)
+    WHERE (state = 'COMPLETED') DEFERRABLE INITIALLY DEFERRED
 );
 SELECT pg_temp.make_engine_run('finance', 'calc_run', 'calc_run_id');
 CREATE OR REPLACE FUNCTION finance.tg_calc_run_key() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE v_status text; v_period daterange;
+DECLARE v_status text; v_period daterange; v_old finance.calc_run%ROWTYPE;
 BEGIN
+  IF NEW.supersedes_run_id IS NOT NULL THEN
+    SELECT * INTO v_old FROM finance.calc_run WHERE tenant_id = NEW.tenant_id AND calc_run_id = NEW.supersedes_run_id;
+    IF v_old.state IS DISTINCT FROM 'COMPLETED' OR (v_old.run_kind, v_old.period_month) IS DISTINCT FROM (NEW.run_kind, NEW.period_month) THEN
+      RAISE EXCEPTION 'NOTHING_TO_SUPERSEDE: run % is not a completed % run of %', NEW.supersedes_run_id, NEW.run_kind, NEW.period_month
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
   IF NEW.run_kind = 'ALLOCATION' THEN
     SELECT status, valid_period INTO v_status, v_period FROM finance.allocation_key
      WHERE tenant_id = NEW.tenant_id AND key_code = NEW.key_code AND version_no = NEW.key_version_no FOR SHARE;
@@ -1697,6 +1741,24 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER calc_run_key BEFORE INSERT ON finance.calc_run FOR EACH ROW EXECUTE FUNCTION finance.tg_calc_run_key();
+CREATE OR REPLACE FUNCTION finance.tg_calc_run_supersede() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_WHEN = 'BEFORE' THEN
+    IF NEW.state = 'SUPERSEDED' AND OLD.state <> 'SUPERSEDED' AND pg_trigger_depth() < 2 THEN
+      RAISE EXCEPTION 'ILLEGAL_TRANSITION: run % becomes SUPERSEDED only when its re-run completes', OLD.calc_run_id USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.state = 'COMPLETED' AND OLD.state <> 'COMPLETED' AND NEW.supersedes_run_id IS NOT NULL THEN
+    PERFORM set_config('app.transition_cause', 'STATE_CHANGE', true);
+    UPDATE finance.calc_run SET state = 'SUPERSEDED', finished_at = finished_at
+     WHERE tenant_id = NEW.tenant_id AND calc_run_id = NEW.supersedes_run_id AND state = 'COMPLETED';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER calc_run_superseded_guard BEFORE UPDATE ON finance.calc_run FOR EACH ROW EXECUTE FUNCTION finance.tg_calc_run_supersede();
+CREATE TRIGGER calc_run_supersede AFTER UPDATE ON finance.calc_run FOR EACH ROW EXECUTE FUNCTION finance.tg_calc_run_supersede();
 
 -- Results are written only while their run is RUNNING and only by a run of their own kind.
 CREATE OR REPLACE FUNCTION finance.tg_result_run() RETURNS trigger
@@ -2265,7 +2327,7 @@ END $$;
 CREATE TRIGGER dq_exception_d_failed BEFORE INSERT ON analytics.dq_exception
   FOR EACH ROW EXECUTE FUNCTION analytics.tg_dq_exception_failed();
 
--- Certification of a dataset for a business date (SM; FR-D16-011, WF-042, BRL-D16-008):
+-- Certification of a dataset for a business date (SM; FR-D16-024, WF-042, BRL-D16-008):
 --   (NEW) -> PENDING -> CERTIFIED | UNCERTIFIED;  UNCERTIFIED -> CERTIFIED;  CERTIFIED -> UNCERTIFIED
 -- CERTIFIED needs an APPROVED dataset version and, for every APPROVED BLOCKING rule of the dataset,
 -- a latest result on that date that passed or whose exception a steward ACCEPTED.  A dataset never
@@ -2322,7 +2384,8 @@ END $$;
 CREATE TRIGGER dataset_certification_gate BEFORE INSERT OR UPDATE ON analytics.dataset_certification
   FOR EACH ROW EXECUTE FUNCTION analytics.tg_dataset_certification_gate();
 
--- Access requests and grants to datasets (SM; FR-D16-009):
+-- Access requests and grants to datasets (SM; FR-D16-025: approved by the data owner and, for
+-- Restricted-PII data, the DPO - both are in the approval request's chain):
 --   (NEW) -> REQUESTED -> APPROVED | REJECTED | WITHDRAWN;  APPROVED -> REVOKED | EXPIRED
 --   [ASSUMPTION — Q102]
 -- The requester is the acting user; APPROVED / REJECTED are decided by another active human (the
@@ -2432,6 +2495,27 @@ SELECT r.tenant_id, r.run_id, r.period_month, r.status AS run_status, c.comparis
 COMMENT ON VIEW analytics.commission_break_open IS
   'Approved or paid commission runs with a commission break above tolerance still open in Operations (DA-001 §11, FR-D14-022, EA-003 B2). Empty when none.';
 
+-- Reconciliation view: commission payment files whose release approval does not match the Workflow
+-- module's request - missing, not APPROVED, for another object, or with fewer than the two
+-- approvers SOD-07 needs (FR-D14-023, BRL-D14-006; review STEP-16e round 1, finding 1).  The
+-- request is expected on object distribution.payment_file / payment_file_id.  Empty when all match.
+CREATE VIEW analytics.commission_payment_mismatch WITH (security_invoker = true) AS
+SELECT f.tenant_id, f.payment_file_id, f.run_id, f.approval_request_id, f.business_status,
+       CASE WHEN r.request_id IS NULL THEN 'REQUEST_NOT_FOUND'
+            WHEN (r.object_type, r.object_id) IS DISTINCT FROM ('distribution.payment_file', f.payment_file_id) THEN 'REQUEST_OF_OTHER_OBJECT'
+            WHEN r.status <> 'APPROVED' THEN 'REQUEST_NOT_APPROVED'
+            ELSE 'FEWER_THAN_TWO_APPROVERS' END AS issue,
+       r.status AS workflow_status
+  FROM distribution.payment_file f
+  LEFT JOIN workflow.approval_request r ON r.tenant_id = f.tenant_id AND r.request_id = f.approval_request_id
+ WHERE f.business_status <> 'CANCELLED'
+   AND (r.request_id IS NULL
+        OR (r.object_type, r.object_id) IS DISTINCT FROM ('distribution.payment_file', f.payment_file_id)
+        OR r.status <> 'APPROVED'
+        OR r.required_approvals < 2);
+COMMENT ON VIEW analytics.commission_payment_mismatch IS
+  'Commission payment files whose approval request is missing, not approved, for another object or has fewer than two approvers (DA-001 §11, SOD-07, EA-003 B2). Empty when all match.';
+
 -- ---------------------------------------------------------------------
 -- 04  ai  (AI module, D17; DA-001 §4.23; PRD-017).  The four layers of PRD-017 §4.4: AI explains,
 --     drafts and proposes; it never calculates an official figure, approves, posts, publishes or
@@ -2448,6 +2532,7 @@ CREATE TABLE ai.evaluation_suite (
   name             text NOT NULL,
   golden_set_ref   text NOT NULL,
   gate_definition  jsonb NOT NULL CHECK (jsonb_typeof(gate_definition) = 'object'),
+  gate_codes       text[] NOT NULL CHECK (cardinality(gate_codes) > 0),   -- every gate a run must pass
   synthetic_only   boolean NOT NULL DEFAULT true CHECK (synthetic_only),
   status           text NOT NULL DEFAULT 'DRAFT',
   maker_user_id    uuid NOT NULL,
@@ -2531,7 +2616,8 @@ SELECT pg_temp.make_delivered('ai', 'tool', ARRAY['tool_name','version_no'], ARR
 -- Manager as validator, Compliance where needed: the approval request's chain carries them).
 -- APPROVED needs: its prompt version APPROVED, every allowed tool with an APPROVED version, its
 -- model version APPROVED, and an evaluation run of this assistant version under its suite version
--- in which every gate passed (FR-D17-020).
+-- that covers every gate code of the suite version and passed all of them (FR-D17-020; review
+-- STEP-16e round 1, finding 4).
 CREATE TABLE ai.assistant_version (
   tenant_id        uuid NOT NULL REFERENCES platform.tenant,
   assistant_code   text NOT NULL CHECK (assistant_code ~ '^[A-Z][A-Z0-9_]*$'),
@@ -2620,11 +2706,14 @@ BEGIN
         USING ERRCODE = '23514';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM ai.evaluation_result e
+                     JOIN ai.evaluation_suite st ON st.tenant_id = e.tenant_id AND st.suite_id = e.suite_id
+                                                AND st.version_no = e.suite_version_no
                     WHERE e.tenant_id = NEW.tenant_id AND e.assistant_code = NEW.assistant_code
                       AND e.assistant_version_no = NEW.version_no AND e.suite_id = NEW.suite_id
                       AND e.suite_version_no = NEW.suite_version_no
-                    GROUP BY e.eval_run_id HAVING bool_and(e.passed)) THEN
-      RAISE EXCEPTION 'GATES_NOT_PASSED: assistant %/% has no evaluation run under suite version % with every gate passed',
+                    GROUP BY e.eval_run_id, st.gate_codes
+                   HAVING bool_and(e.passed) AND array_agg(e.gate_code) @> st.gate_codes) THEN
+      RAISE EXCEPTION 'GATES_NOT_PASSED: assistant %/% has no evaluation run under suite version % covering and passing every gate',
         NEW.assistant_code, NEW.version_no, NEW.suite_version_no USING ERRCODE = '23514';
     END IF;
   END IF;
@@ -2771,6 +2860,37 @@ INSERT INTO ai.kill_switch_transition (from_state, to_state, cause) VALUES
   ('(NEW)','ENGAGED','CREATE'),
   ('ENGAGED','RELEASED','STATE_CHANGE');
 
+
+-- Whether an agent may run now (BRL-D17-005, FR-D17-017; review STEP-16e round 1, finding 3):
+-- the agent is ACTIVE, its assistant version is APPROVED, and no engaged kill switch covers all AI,
+-- the agent or (when given) the tool.  Takes the tenant's AI gate lock shared, so an engagement or
+-- an agent status change being committed is waited for.  Used by sessions, messages, tool calls,
+-- retrievals and proposals.  Returns the assistant version the agent runs.
+CREATE OR REPLACE FUNCTION ai.assert_agent_runs(p_tenant uuid, p_agent text, p_tool text DEFAULT NULL) RETURNS integer
+LANGUAGE plpgsql AS $$
+DECLARE v_status text; v_ver int; v_av text; v_ks text;
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('ai.gate|' || p_tenant::text, 0));
+  SELECT a.status, a.assistant_version_no, v.status INTO v_status, v_ver, v_av
+    FROM ai.agent a JOIN ai.assistant_version v ON v.tenant_id = a.tenant_id AND v.assistant_code = a.assistant_code
+                                                AND v.version_no = a.assistant_version_no
+   WHERE a.tenant_id = p_tenant AND a.agent_code = p_agent;
+  IF v_status IS DISTINCT FROM 'ACTIVE' THEN
+    RAISE EXCEPTION 'AGENT_NOT_ACTIVE: agent % is %', p_agent, coalesce(v_status, 'missing') USING ERRCODE = '23514';
+  END IF;
+  IF v_av IS DISTINCT FROM 'APPROVED' THEN
+    RAISE EXCEPTION 'VERSION_NOT_APPROVED: agent % runs assistant version % which is %', p_agent, v_ver, v_av USING ERRCODE = '23514';
+  END IF;
+  SELECT scope INTO v_ks FROM ai.kill_switch k
+   WHERE k.tenant_id = p_tenant AND k.state = 'ENGAGED'
+     AND (k.scope = 'ALL' OR (k.scope = 'AGENT' AND k.agent_code = p_agent) OR (k.scope = 'TOOL' AND k.tool_name = p_tool))
+   LIMIT 1;
+  IF v_ks IS NOT NULL THEN
+    RAISE EXCEPTION 'KILL_SWITCH_ENGAGED: AI is switched off for scope %', v_ks USING ERRCODE = '42501';
+  END IF;
+  RETURN v_ver;
+END $$;
+
 -- Sessions and messages (LOG; NFR-AUD-017): a session runs one agent on behalf of one user, in the
 -- tenant set from the identity (BRL-D17-004); messages are numbered by the database, hashed, and
 -- carry personal data only masked unless the user may see it unmasked (FR-D17-026).
@@ -2786,17 +2906,22 @@ CREATE TABLE ai.session (
   FOREIGN KEY (tenant_id, agent_code) REFERENCES ai.agent (tenant_id, agent_code)
 );
 SELECT pg_temp.make_insert_only('ai.session');
+-- A session is opened by the agent's own service identity, on behalf of an active human user of
+-- the tenant, only while the agent may run (review STEP-16e round 1, finding 3).  The on-behalf
+-- user is read through a column grant (no personal data).
 CREATE OR REPLACE FUNCTION ai.tg_session_agent() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE v_status text; v_ver int;
 BEGIN
-  PERFORM pg_advisory_xact_lock_shared(hashtextextended('ai.gate|' || NEW.tenant_id::text, 0));
-  SELECT status, assistant_version_no INTO v_status, v_ver FROM ai.agent
-   WHERE tenant_id = NEW.tenant_id AND agent_code = NEW.agent_code;
-  IF v_status IS DISTINCT FROM 'ACTIVE' THEN
-    RAISE EXCEPTION 'AGENT_NOT_ACTIVE: agent % is % (BRL-D17-005)', NEW.agent_code, coalesce(v_status, 'missing') USING ERRCODE = '23514';
+  NEW.assistant_version_no := ai.assert_agent_runs(NEW.tenant_id, NEW.agent_code);   -- set by the database
+  IF NOT EXISTS (SELECT 1 FROM ai.agent a WHERE a.tenant_id = NEW.tenant_id AND a.agent_code = NEW.agent_code
+                    AND a.service_user_id = platform.current_user_id()) THEN
+    RAISE EXCEPTION 'NOT_THE_AGENT: a session of agent % is opened only by its own service identity', NEW.agent_code
+      USING ERRCODE = '42501';
   END IF;
-  NEW.assistant_version_no := v_ver;             -- the version the session runs, set by the database
+  IF NOT EXISTS (SELECT 1 FROM identity.app_user u WHERE u.tenant_id = NEW.tenant_id AND u.user_id = NEW.user_id
+                    AND u.status = 'ACTIVE' AND NOT u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_A_PERSON: a session runs on behalf of an active human user of the tenant' USING ERRCODE = '42501';
+  END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER session_agent BEFORE INSERT ON ai.session FOR EACH ROW EXECUTE FUNCTION ai.tg_session_agent();
@@ -2816,6 +2941,7 @@ SELECT pg_temp.make_insert_only('ai.message');
 CREATE OR REPLACE FUNCTION ai.tg_message_seq() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  PERFORM ai.assert_agent_runs(NEW.tenant_id, (SELECT agent_code FROM ai.session WHERE tenant_id = NEW.tenant_id AND session_id = NEW.session_id));
   PERFORM pg_advisory_xact_lock(hashtextextended('ai.message|' || NEW.tenant_id::text || '|' || NEW.session_id::text, 0));
   SELECT coalesce(max(message_seq), 0) + 1 INTO NEW.message_seq FROM ai.message
    WHERE tenant_id = NEW.tenant_id AND session_id = NEW.session_id;
@@ -2844,22 +2970,18 @@ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION ai.tg_tool_call_gate() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE v_agent text; v_user uuid; v_status text; v_tools text[]; v_tool text; v_ks text;
+DECLARE v_agent text; v_user uuid; v_tools text[]; v_tool text;
 BEGIN
   SELECT s.agent_code, s.user_id INTO v_agent, v_user FROM ai.session s WHERE s.tenant_id = NEW.tenant_id AND s.session_id = NEW.session_id;
   IF (v_agent, v_user) IS DISTINCT FROM (NEW.agent_code, NEW.on_behalf_of_user_id) THEN
     RAISE EXCEPTION 'WRONG_SESSION: a tool call carries its session''s agent and user' USING ERRCODE = '23514';
   END IF;
   IF NEW.outcome <> 'OK' THEN RETURN NEW; END IF;
-  PERFORM pg_advisory_xact_lock_shared(hashtextextended('ai.gate|' || NEW.tenant_id::text, 0));
-  SELECT a.status, v.allowed_tools INTO v_status, v_tools
+  PERFORM ai.assert_agent_runs(NEW.tenant_id, NEW.agent_code, NEW.tool_name);
+  SELECT v.allowed_tools INTO v_tools
     FROM ai.agent a JOIN ai.assistant_version v ON v.tenant_id = a.tenant_id AND v.assistant_code = a.assistant_code
                                                 AND v.version_no = a.assistant_version_no
    WHERE a.tenant_id = NEW.tenant_id AND a.agent_code = NEW.agent_code;
-  IF v_status IS DISTINCT FROM 'ACTIVE' THEN
-    RAISE EXCEPTION 'AGENT_NOT_ACTIVE: agent % is %; record the call as DENIED', NEW.agent_code, coalesce(v_status, 'missing')
-      USING ERRCODE = '23514';
-  END IF;
   IF NOT (NEW.tool_name = ANY (v_tools)) THEN
     RAISE EXCEPTION 'TOOL_NOT_ALLOWED: tool % is not on agent %''s list; record the call as DENIED', NEW.tool_name, NEW.agent_code
       USING ERRCODE = '42501';
@@ -2867,13 +2989,6 @@ BEGIN
   SELECT status INTO v_tool FROM ai.tool WHERE tenant_id = NEW.tenant_id AND tool_name = NEW.tool_name AND version_no = NEW.tool_version_no;
   IF v_tool IS DISTINCT FROM 'APPROVED' THEN
     RAISE EXCEPTION 'TOOL_NOT_APPROVED: tool %/% is %', NEW.tool_name, NEW.tool_version_no, coalesce(v_tool, 'missing') USING ERRCODE = '23514';
-  END IF;
-  SELECT scope INTO v_ks FROM ai.kill_switch k
-   WHERE k.tenant_id = NEW.tenant_id AND k.state = 'ENGAGED'
-     AND (k.scope = 'ALL' OR (k.scope = 'AGENT' AND k.agent_code = NEW.agent_code) OR (k.scope = 'TOOL' AND k.tool_name = NEW.tool_name))
-   LIMIT 1;
-  IF v_ks IS NOT NULL THEN
-    RAISE EXCEPTION 'KILL_SWITCH_ENGAGED: AI is switched off for scope %; record the call as DENIED', v_ks USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
 END $$;
@@ -2933,6 +3048,7 @@ SELECT pg_temp.make_insert_only('ai.retrieval_log');
 CREATE OR REPLACE FUNCTION ai.tg_retrieval_corpus() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  PERFORM ai.assert_agent_runs(NEW.tenant_id, (SELECT agent_code FROM ai.session WHERE tenant_id = NEW.tenant_id AND session_id = NEW.session_id));
   -- No lock: an APPROVED version can only become SUPERSEDED, which is also allowed here.
   IF NOT EXISTS (SELECT 1 FROM ai.corpus_document c WHERE c.tenant_id = NEW.tenant_id AND c.corpus_document_id = NEW.corpus_document_id
                     AND c.version_no = NEW.corpus_version_no AND c.status IN ('APPROVED','SUPERSEDED')) THEN
@@ -2950,7 +3066,7 @@ CREATE TRIGGER retrieval_log_corpus BEFORE INSERT ON ai.retrieval_log FOR EACH R
 --   (NEW) -> PROPOSED -> ACCEPTED | REJECTED | EXPIRED
 ALTER TABLE ai.proposal DROP CONSTRAINT proposal_status_check;
 ALTER TABLE ai.proposal
-  ADD COLUMN session_id      uuid,
+  ADD COLUMN session_id      uuid NOT NULL,
   ADD COLUMN target_workflow text NOT NULL CHECK (target_workflow ~ '^WF-[0-9]{3}$'),
   ADD COLUMN evidence_refs   text[] NOT NULL CHECK (cardinality(evidence_refs) > 0),
   ADD COLUMN expires_at      timestamptz NOT NULL,
@@ -2985,7 +3101,7 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     NEW.created_at := clock_timestamp();
     NEW.created_by := platform.current_user_id();
-    PERFORM pg_advisory_xact_lock_shared(hashtextextended('ai.gate|' || NEW.tenant_id::text, 0));
+    PERFORM ai.assert_agent_runs(NEW.tenant_id, NEW.agent_code);
     SELECT status, service_user_id INTO v_status, v_service FROM ai.agent
      WHERE tenant_id = NEW.tenant_id AND agent_code = NEW.agent_code;
     IF v_service IS DISTINCT FROM platform.current_user_id() THEN
@@ -2994,6 +3110,10 @@ BEGIN
     END IF;
     IF v_status IS DISTINCT FROM 'ACTIVE' THEN
       RAISE EXCEPTION 'AGENT_NOT_ACTIVE: agent % is %', NEW.agent_code, coalesce(v_status, 'missing') USING ERRCODE = '23514';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM ai.session x WHERE x.tenant_id = NEW.tenant_id AND x.session_id = NEW.session_id
+                      AND x.agent_code = NEW.agent_code) THEN
+      RAISE EXCEPTION 'WRONG_SESSION: proposal of agent % names a session of another agent', NEW.agent_code USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
   END IF;
@@ -3185,6 +3305,10 @@ END $$;
 -- table there.  A proposal is a state machine, so its trigger reads the transition list and
 -- writes the history row.
 GRANT USAGE ON SCHEMA platform TO amc_ai_agent;
+-- The session trigger checks that the on-behalf user is an active human: a column grant on the
+-- four columns it reads, no personal data (review STEP-16e round 1, finding 3).
+GRANT USAGE ON SCHEMA identity TO amc_ai_agent;
+GRANT SELECT (tenant_id, user_id, status, is_service_identity) ON identity.app_user TO amc_ai_agent;
 GRANT SELECT ON ai.agent, ai.assistant_version, ai.tool, ai.kill_switch, ai.session, ai.message, ai.corpus_document,
                 ai.proposal_transition TO amc_ai_agent;
 GRANT INSERT ON ai.session, ai.message, ai.retrieval_log, ai.proposal_history TO amc_ai_agent;

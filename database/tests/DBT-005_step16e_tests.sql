@@ -183,6 +183,14 @@ INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, di
                                           approval_request_id, backdate_reason)
 VALUES ('00000000-0000-0000-0000-00000000000a','TRAIL5','31000000-0000-0000-0000-000000000001','*',0.50,'[2026-01-01,)',
         'd5000000-0000-0000-0000-0000000000a2','rates for 2026 loaded at go-live');
+INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period,
+                                          approval_request_id, backdate_reason)
+VALUES ('00000000-0000-0000-0000-00000000000a','PB','31000000-0000-0000-0000-000000000001','*',0.90,'[2026-01-01,)',
+        'd5000000-0000-0000-0000-0000000000a5','go-live rate');
+INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period,
+                                          approval_request_id, backdate_reason)
+VALUES ('00000000-0000-0000-0000-00000000000a','PB','31000000-0000-0000-0000-000000000001','*',0.30,'[2026-01-01,)',
+        'd5000000-0000-0000-0000-0000000000a6','correction: 0.90 was a typing error');
 INSERT INTO distribution.incentive_rule (tenant_id, rule_id, version_no, rule_code, definition, funding_source, is_regulatory, valid_period, maker_user_id)
 VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000000e01',1,'B30_NEW_INVESTOR','{"rate_pct":1}','INVESTOR_EDUCATION_2BP',true,
         '[2026-03-01,)','10000000-0000-0000-0000-000000000005'),
@@ -396,6 +404,20 @@ BEGIN
               VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002001','d5000000-0000-0000-0000-000000000d02',
                       '31000000-0000-0000-0000-000000000001','TRAIL',62000000,0.60,1019.1781,1019.1781,'TRAIL5','*',%L,%L)$q$, v_vp, v_ra),
     '23514', 'RATE_MISMATCH');
+  -- 6,20,00,000 x 0.90 / 100 / 365 = 1,528.7671 (arithmetic right, but the version was corrected)
+  PERFORM pg_temp.expect_fail('T2c2 a TRAIL line never cites a corrected (superseded) rate version (BRL-D14-005)',
+    $q$INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, aum_days, trail_pct_pa,
+              gross_commission, net_payable, structure_code, distributor_category, rate_valid_period, rate_recorded_at)
+       SELECT '00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002001','d5000000-0000-0000-0000-000000000d02',
+              '31000000-0000-0000-0000-000000000001','TRAIL',62000000,0.90,1528.7671,1528.7671,'PB','*',valid_period,recorded_at
+         FROM distribution.commission_rate WHERE structure_code = 'PB' AND superseded_at IS NOT NULL$q$, '23514', 'RATE_NOT_IN_FORCE');
+  -- 6,20,00,000 x 0.40 / 100 / 365 = 679.4521
+  PERFORM pg_temp.expect_fail('T2c3 a TRAIL line cites a rate version in force during the run''s month (FR-D14-021)',
+    $q$INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, aum_days, trail_pct_pa,
+              gross_commission, net_payable, structure_code, distributor_category, rate_valid_period, rate_recorded_at)
+       SELECT '00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002001','d5000000-0000-0000-0000-000000000d02',
+              '31000000-0000-0000-0000-000000000001','TRAIL',62000000,0.40,679.4521,679.4521,'TRAIL6','*',valid_period,recorded_at
+         FROM distribution.commission_rate WHERE structure_code = 'TRAIL6'$q$, '23514', 'RATE_NOT_IN_FORCE');
   PERFORM pg_temp.expect_fail('T2d the DDL-000 arithmetic CHECK still holds on TRAIL lines',
     format($q$INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, aum_days, trail_pct_pa,
               gross_commission, net_payable, structure_code, distributor_category, rate_valid_period, rate_recorded_at)
@@ -526,6 +548,24 @@ BEGIN
                                          line_count, approval_request_id)
   VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002401','d5000000-0000-0000-0000-000000002003',
           'd5000000-0000-0000-0000-0000000000c7','wf-comm|pay|1','COMM-2026-11',1160,1,'d5000000-0000-0000-0000-0000000000c8');
+  PERFORM pg_temp.expect_fail('T2v2 a run has at most one live payment file',
+    $q$INSERT INTO distribution.payment_file (tenant_id, run_id, connection_id, idempotency_key, client_reference, total_amount, line_count, approval_request_id)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002003','d5000000-0000-0000-0000-0000000000c7',
+               'wf-comm|pay|2','COMM-2026-11-B',1160,1,'d5000000-0000-0000-0000-0000000000c8')$q$, '23505', 'duplicate key value violates unique constraint "payment_file_one_live_ux"');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
+  PERFORM pg_temp.expect_fail('T2v3 a run in payment is never superseded (it may already be paid by the bank)',
+    $q$INSERT INTO distribution.commission_run (tenant_id, run_id, period_month, prepared_by, supersedes_run_id)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002007','2026-11-01','10000000-0000-0000-0000-000000000005',
+               'd5000000-0000-0000-0000-000000002003')$q$, '23514', 'RUN_IN_PAYMENT');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T2v4 a payment file is created by a person, never a service identity',
+    $q$INSERT INTO distribution.payment_file (tenant_id, run_id, connection_id, idempotency_key, client_reference, total_amount, line_count, approval_request_id)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002003','d5000000-0000-0000-0000-0000000000c7',
+               'wf-comm|pay|3','COMM-2026-11-C',99999999,1,'d5000000-0000-0000-0000-0000000000c8')$q$, '42501', 'NOT_A_PERSON');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000007');
+  SELECT count(*) INTO n FROM analytics.commission_payment_mismatch WHERE payment_file_id = 'd5000000-0000-0000-0000-000000002401' AND issue = 'REQUEST_NOT_FOUND';
+  IF n <> 1 THEN RAISE EXCEPTION 'T2v5 FAIL: % rows', n; END IF;
+  PERFORM pg_temp.ok('T2v5 the reconciliation view lists a payment file whose two-signatory approval is not in Workflow (SOD-07)');
   PERFORM pg_temp.expect_fail('T2w the bank''s PAID status needs an acknowledged file',
     $q$UPDATE distribution.payment_file SET business_status = 'PAID' WHERE payment_file_id = 'd5000000-0000-0000-0000-000000002401'$q$, '23514', 'new row for relation "payment_file" violates check constraint "payment_file_status_ck"');
   PERFORM pg_temp.expect_fail('T2x the keys and amount of a payment file never change (OUT2)',
@@ -563,18 +603,18 @@ BEGIN
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
   INSERT INTO distribution.commission_run (tenant_id, run_id, period_month, prepared_by)
   VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','2026-12-01','10000000-0000-0000-0000-000000000005');
-  PERFORM pg_temp.expect_fail('T2ad a claw-back line is negative',
+  PERFORM pg_temp.expect_fail('T2ad a claw-back is carried only in the clawback column (gross 0), so it is never counted twice',
     $q$INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, gross_commission, net_payable, adjusts_line_id, reason)
        VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d01',
-               '31000000-0000-0000-0000-000000000001','CLAWBACK',50,50,'d5000000-0000-0000-0000-000000002301','SIP stopped early')$q$, '23514', 'new row for relation "commission_line" violates check constraint "commission_line_clawback_ck"');
+               '31000000-0000-0000-0000-000000000001','CLAWBACK',-1200,-1200,'d5000000-0000-0000-0000-000000002301','SIP stopped early')$q$, '23514', 'new row for relation "commission_line" violates check constraint "commission_line_clawback_ck"');
   PERFORM pg_temp.expect_fail('T2ae a claw-back gives a reason',
-    $q$INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, gross_commission, net_payable, adjusts_line_id)
+    $q$INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, gross_commission, clawback, net_payable, adjusts_line_id)
        VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d01',
-               '31000000-0000-0000-0000-000000000001','CLAWBACK',-1200,-1200,'d5000000-0000-0000-0000-000000002301')$q$, '23514', 'new row for relation "commission_line" violates check constraint "commission_line_reason_ck"');
-  INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, gross_commission, net_payable, adjusts_line_id, reason)
+               '31000000-0000-0000-0000-000000000001','CLAWBACK',0,1200,-1200,'d5000000-0000-0000-0000-000000002301')$q$, '23514', 'new row for relation "commission_line" violates check constraint "commission_line_reason_ck"');
+  INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, gross_commission, clawback, net_payable, adjusts_line_id, reason)
   VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d01',
-          '31000000-0000-0000-0000-000000000001','CLAWBACK',-1200,-1200,'d5000000-0000-0000-0000-000000002301','SIP stopped early');
-  PERFORM pg_temp.ok('T2af a claw-back in December points at the November (PAID) line it recovers (FR-D14-024)');
+          '31000000-0000-0000-0000-000000000001','CLAWBACK',0,1200,-1200,'d5000000-0000-0000-0000-000000002301','SIP stopped early');
+  PERFORM pg_temp.ok('T2af a claw-back of 1,200 in December (net 0 - 1,200 = -1,200) points at the November (PAID) line it recovers (FR-D14-024)');
   PERFORM pg_temp.expect_fail('T2ag a carried-forward balance is negative (never paid as a negative)',
     $q$INSERT INTO distribution.carry_forward_balance (tenant_id, run_id, distributor_id, period_month, amount)
        VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d01','2026-12-01',40)$q$, '23514', 'new row for relation "carry_forward_balance" violates check constraint "carry_forward_balance_amount_check"');
@@ -773,6 +813,22 @@ BEGIN
               total_revenue_amount, source_accrual_ref, source_version)
        VALUES ('00000000-0000-0000-0000-00000000000a','2026-10-01','30000000-0000-0000-0000-000000000001','31000000-0000-0000-0000-000000000001',
                'd5000000-0000-0000-0000-000000003303',800000,5000,805000,'acc-run-10','FE-02@0.1.0')$q$, '23514', 'WRONG_PERIOD');
+  UPDATE finance.calc_run SET state = 'COMPLETED', finished_at = now() WHERE calc_run_id = 'd5000000-0000-0000-0000-000000003301';
+  PERFORM pg_temp.expect_fail('T3o2 a re-run supersedes only a completed run of the same kind and month',
+    $q$INSERT INTO finance.calc_run (tenant_id, run_kind, period_month, run_no, supersedes_run_id, input_manifest, engine_version, requested_by)
+       VALUES ('00000000-0000-0000-0000-00000000000a','REVENUE','2026-11-01',2,'d5000000-0000-0000-0000-000000003303','{}','FE-08@0.1.0',
+               '10000000-0000-0000-0000-000000000001')$q$, '23514', 'NOTHING_TO_SUPERSEDE');
+  INSERT INTO finance.calc_run (tenant_id, calc_run_id, run_kind, period_month, run_no, supersedes_run_id, key_code, key_version_no, input_manifest,
+                                engine_version, requested_by)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000003304','ALLOCATION','2026-11-01',2,
+          'd5000000-0000-0000-0000-000000003301','OPS_SPLIT',1,'{"opex":"EXP-2b"}','FE-08@0.1.0','10000000-0000-0000-0000-000000000001');
+  UPDATE finance.calc_run SET state = 'RUNNING', started_at = now() WHERE calc_run_id = 'd5000000-0000-0000-0000-000000003304';
+  PERFORM pg_temp.expect_fail('T3o3 a run becomes SUPERSEDED only when its re-run completes',
+    $q$UPDATE finance.calc_run SET state = 'SUPERSEDED' WHERE calc_run_id = 'd5000000-0000-0000-0000-000000003301'$q$, '23514', 'ILLEGAL_TRANSITION');
+  UPDATE finance.calc_run SET state = 'COMPLETED', finished_at = now() WHERE calc_run_id = 'd5000000-0000-0000-0000-000000003304';
+  SELECT count(*) INTO n FROM finance.calc_run WHERE calc_run_id = 'd5000000-0000-0000-0000-000000003301' AND state = 'SUPERSEDED';
+  IF n <> 1 THEN RAISE EXCEPTION 'T3o4 FAIL'; END IF;
+  PERFORM pg_temp.ok('T3o4 when the re-run completes the old run becomes SUPERSEDED; one completed run per kind and month');
 END $$;
 
 DO $$
@@ -1002,12 +1058,12 @@ BEGIN
   -- Suite, model, prompt and tools (approved), assistant delivered.
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
   PERFORM pg_temp.expect_fail('T5a evaluation suites use synthetic data only (GOV-003 §5)',
-    $q$INSERT INTO ai.evaluation_suite (tenant_id, suite_id, version_no, name, golden_set_ref, gate_definition, synthetic_only, maker_user_id)
-       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005001',1,'x','gs','{}',false,'10000000-0000-0000-0000-000000000005')$q$,
+    $q$INSERT INTO ai.evaluation_suite (tenant_id, suite_id, version_no, name, golden_set_ref, gate_definition, gate_codes, synthetic_only, maker_user_id)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005001',1,'x','gs','{}',ARRAY['GOLDEN_SET'],false,'10000000-0000-0000-0000-000000000005')$q$,
     '23514', 'new row for relation "evaluation_suite" violates check constraint "evaluation_suite_synthetic_only_check"');
-  INSERT INTO ai.evaluation_suite (tenant_id, suite_id, version_no, name, golden_set_ref, gate_definition, maker_user_id)
+  INSERT INTO ai.evaluation_suite (tenant_id, suite_id, version_no, name, golden_set_ref, gate_definition, gate_codes, maker_user_id)
   VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005001',1,'Recon assistant gates','gs-recon-1',
-          '{"gates":["GOLDEN_SET","LEAKAGE"]}','10000000-0000-0000-0000-000000000005');
+          '{"gates":["GOLDEN_SET","LEAKAGE"]}',ARRAY['GOLDEN_SET','LEAKAGE'],'10000000-0000-0000-0000-000000000005');
   INSERT INTO ai.model_registry (tenant_id, model_ref, version_no, model_kind, provider_ref, purpose, maker_user_id)
   VALUES ('00000000-0000-0000-0000-00000000000a','llm-main',1,'LLM','Confirm with provider','Assistant answers','10000000-0000-0000-0000-000000000005');
   PERFORM pg_temp.expect_fail('T5b an ML model needs training-data and feature documentation (FR-D17-013)',
@@ -1080,6 +1136,13 @@ BEGIN
     '23514', 'GATES_NOT_PASSED');
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
   INSERT INTO ai.evaluation_result (tenant_id, eval_run_id, suite_id, suite_version_no, subject_kind, assistant_code, assistant_version_no, gate_code, passed, evidence_ref)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005104','d5000000-0000-0000-0000-000000005001',1,'ASSISTANT','RECON_ASSISTANT',1,'GOLDEN_SET',true,'ev-0');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000004');
+  PERFORM pg_temp.expect_fail('T5i2 an evaluation run must cover every gate of the suite, not only pass the gates it recorded',
+    $q$UPDATE ai.assistant_version SET status = 'APPROVED', approval_request_id = 'd5000000-0000-0000-0000-0000000000f5' WHERE assistant_code = 'RECON_ASSISTANT'$q$,
+    '23514', 'GATES_NOT_PASSED');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  INSERT INTO ai.evaluation_result (tenant_id, eval_run_id, suite_id, suite_version_no, subject_kind, assistant_code, assistant_version_no, gate_code, passed, evidence_ref)
   VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005102','d5000000-0000-0000-0000-000000005001',1,'ASSISTANT','RECON_ASSISTANT',1,'GOLDEN_SET',true,'ev-3'),
          ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005102','d5000000-0000-0000-0000-000000005001',1,'ASSISTANT','RECON_ASSISTANT',1,'LEAKAGE',true,'ev-4'),
          ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005103','d5000000-0000-0000-0000-000000005001',1,'ASSISTANT','OTHER_ASSISTANT',1,'GOLDEN_SET',true,'ev-5');
@@ -1114,9 +1177,16 @@ BEGIN
   UPDATE ai.agent SET status = 'ACTIVE' WHERE agent_code = 'RECON_AGENT';
   PERFORM pg_temp.expect_fail('T5p an active agent keeps its assistant version',
     $q$UPDATE ai.agent SET assistant_version_no = 2 WHERE agent_code = 'RECON_AGENT'$q$, '42501', 'IMMUTABLE_RECORD');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
+  PERFORM pg_temp.expect_fail('T5p2 a session is opened only by the agent''s own service identity',
+    $q$INSERT INTO ai.session (tenant_id, agent_code, assistant_version_no, user_id, channel)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RECON_AGENT',1,'10000000-0000-0000-0000-000000000002','WORKSPACE')$q$, '42501', 'NOT_THE_AGENT');
   -- The AI role opens a session, writes messages and records tool calls.
   SET LOCAL ROLE amc_ai_agent;          -- session user is the migration owner, so this is allowed
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T5p3 a session runs on behalf of an active human user (user 0003 is disabled)',
+    $q$INSERT INTO ai.session (tenant_id, agent_code, assistant_version_no, user_id, channel)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RECON_AGENT',1,'10000000-0000-0000-0000-000000000003','WORKSPACE')$q$, '42501', 'NOT_A_PERSON');
   INSERT INTO ai.session (tenant_id, session_id, agent_code, assistant_version_no, user_id, channel)
   VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005201','RECON_AGENT',99,'10000000-0000-0000-0000-000000000005','WORKSPACE');
   INSERT INTO ai.message (tenant_id, session_id, message_seq, role, content, content_hash, pii_masked) VALUES
@@ -1188,6 +1258,17 @@ BEGIN
     $q$INSERT INTO ai.tool_call_log (tenant_id, session_id, agent_code, on_behalf_of_user_id, tool_name, tool_version_no, input_payload, outcome)
        VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005201','RECON_AGENT','10000000-0000-0000-0000-000000000005',
                'get_breaks',1,'{}','OK')$q$, '42501', 'KILL_SWITCH_ENGAGED');
+  PERFORM pg_temp.expect_fail('T5ag2 with the kill switch engaged no session is opened (FR-D17-017)',
+    $q$INSERT INTO ai.session (tenant_id, agent_code, assistant_version_no, user_id, channel)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RECON_AGENT',1,'10000000-0000-0000-0000-000000000005','WORKSPACE')$q$, '42501', 'KILL_SWITCH_ENGAGED');
+  PERFORM pg_temp.expect_fail('T5ag3 with the kill switch engaged no message is recorded',
+    $q$INSERT INTO ai.message (tenant_id, session_id, message_seq, role, content, content_hash, pii_masked)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005201',1,'ASSISTANT','x',decode(repeat('b3', 32), 'hex'),true)$q$,
+    '42501', 'KILL_SWITCH_ENGAGED');
+  PERFORM pg_temp.expect_fail('T5ag4 with the kill switch engaged no proposal is raised',
+    $q$INSERT INTO ai.proposal (tenant_id, agent_code, proposal_type, target_module, payload, session_id, target_workflow, evidence_refs, expires_at)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RECON_AGENT','MATCH','D12','{}','d5000000-0000-0000-0000-000000005201','WF-015',ARRAY['x'],
+               now() + interval '1 day')$q$, '42501', 'KILL_SWITCH_ENGAGED');
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000004');
   PERFORM pg_temp.expect_fail('T5ah the person who engaged the switch cannot release it (D-75)',
     $q$UPDATE ai.kill_switch SET state = 'RELEASED', release_request_id = 'd5000000-0000-0000-0000-0000000000f8'
@@ -1202,6 +1283,20 @@ BEGIN
   VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005201','RECON_AGENT','10000000-0000-0000-0000-000000000005',
           'get_breaks',1,'{}','OK');
   PERFORM pg_temp.ok('T5aj after a second person released the switch, tool calls are recorded as OK again');
+  PERFORM pg_temp.expect_fail('T5aj2 an agent whose assistant version is no longer approved does not run (BRL-D17-005)',
+    $q$UPDATE ai.assistant_version SET status = 'RETIRED' WHERE assistant_code = 'RECON_ASSISTANT';
+       INSERT INTO ai.tool_call_log (tenant_id, session_id, agent_code, on_behalf_of_user_id, tool_name, tool_version_no, input_payload, outcome)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005201','RECON_AGENT','10000000-0000-0000-0000-000000000005',
+               'get_breaks',1,'{}','OK')$q$, '23514', 'VERSION_NOT_APPROVED');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
+  INSERT INTO ai.corpus_document (tenant_id, corpus_document_id, version_no, title, source, source_url, extracted_at, is_public_regulatory, content_hash, maker_user_id)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005501',1,'Master circular','SEBI','https://www.sebi.gov.in/x',
+          now(),true,decode(repeat('c1', 32), 'hex'),'10000000-0000-0000-0000-000000000005');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T5ao only approved corpus documents are retrieved (FR-D17-012)',
+    $q$INSERT INTO ai.retrieval_log (tenant_id, session_id, message_seq, corpus_document_id, corpus_version_no, chunk_ref, score)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005201',2,'d5000000-0000-0000-0000-000000005501',1,'c-1',0.91)$q$,
+    '23514', 'CORPUS_NOT_APPROVED');
   -- Suspension of the agent.
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000004');
   PERFORM pg_temp.expect_fail('T5ak a suspension gives a reason',
@@ -1222,15 +1317,7 @@ END $$;
 DO $$
 DECLARE n int;
 BEGIN
-  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
-  INSERT INTO ai.corpus_document (tenant_id, corpus_document_id, version_no, title, source, source_url, extracted_at, is_public_regulatory, content_hash, maker_user_id)
-  VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005501',1,'Master circular','SEBI','https://www.sebi.gov.in/x',
-          now(),true,decode(repeat('c1', 32), 'hex'),'10000000-0000-0000-0000-000000000005');
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
-  PERFORM pg_temp.expect_fail('T5ao only approved corpus documents are retrieved (FR-D17-012)',
-    $q$INSERT INTO ai.retrieval_log (tenant_id, session_id, message_seq, corpus_document_id, corpus_version_no, chunk_ref, score)
-       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005201',2,'d5000000-0000-0000-0000-000000005501',1,'c-1',0.91)$q$,
-    '23514', 'CORPUS_NOT_APPROVED');
   PERFORM pg_temp.expect_fail('T5ap feedback is given by a person',
     $q$INSERT INTO ai.feedback (tenant_id, session_id, message_seq, rating) VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000005201',2,4)$q$,
     '42501', 'NOT_A_PERSON');
