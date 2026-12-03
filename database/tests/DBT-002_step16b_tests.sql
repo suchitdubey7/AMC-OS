@@ -637,12 +637,12 @@ BEGIN
   UPDATE execution.broker_order SET delivery_state = 'UNKNOWN_OUTCOME' WHERE broker_order_id = '4a000000-0000-0000-0000-000000000001';
   PERFORM pg_temp.expect_fail('T10f a leg of unknown outcome cannot be cancelled',
     $q$UPDATE execution.broker_order SET business_status = 'CANCELLED' WHERE broker_order_id = '4a000000-0000-0000-0000-000000000001'$q$,
-    '23514', 'new row for relation "broker_order" violates check constraint');
+    '23514', 'new row for relation "broker_order" violates check constraint "broker_order_check2"');
   UPDATE execution.broker_order SET delivery_state = 'READY' WHERE broker_order_id = '4a000000-0000-0000-0000-000000000001';
   UPDATE execution.broker_order SET business_status = 'CANCELLED' WHERE broker_order_id = '4a000000-0000-0000-0000-000000000001';
   PERFORM pg_temp.expect_fail('T10g a cancelled leg can never be sent',
     $q$UPDATE execution.broker_order SET delivery_state = 'SENT' WHERE broker_order_id = '4a000000-0000-0000-0000-000000000001'$q$,
-    '23514', 'new row for relation "broker_order" violates check constraint');
+    '23514', 'new row for relation "broker_order" violates check constraint "broker_order_check2"');
   PERFORM pg_temp.expect_fail('T10e attempts are insert-only',
     $q$INSERT INTO execution.broker_order_attempt (tenant_id, broker_order_id, action, outcome, idempotency_key, client_reference)
          VALUES ('00000000-0000-0000-0000-00000000000a','4a000000-0000-0000-0000-000000000001','SEND','SENT','wf-1:send:1','CL-1');
@@ -711,7 +711,7 @@ BEGIN
   UPDATE settlement.instruction SET business_status = 'CANCELLED' WHERE instruction_id = '4f000000-0000-0000-0000-000000000001';
   PERFORM pg_temp.expect_fail('T11i a cancelled settlement instruction can never be sent',
     $q$UPDATE settlement.instruction SET delivery_state = 'SENT' WHERE instruction_id = '4f000000-0000-0000-0000-000000000001'$q$,
-    '23514', 'new row for relation "instruction" violates check constraint');
+    '23514', 'new row for relation "instruction" violates check constraint "instruction_business_ck"');
   PERFORM pg_temp.expect_fail('T11j a settlement instruction needs its approval reference (D-31)',
     $q$INSERT INTO settlement.instruction (tenant_id, trade_id, custodian_code, message_type, client_reference, connection_id, idempotency_key)
        VALUES ('00000000-0000-0000-0000-00000000000a','44000000-0000-0000-0000-000000000001','CUST1','MT541','SI-2',gen_random_uuid(),'wf-s:send:2')$q$,
@@ -787,7 +787,7 @@ BEGIN
   -- The account is valid on the value date, so only the cancelled status can stop this send.
   PERFORM pg_temp.expect_fail('T11l a cancelled payment instruction can never be sent',
     $q$UPDATE settlement.payment_instruction SET delivery_state = 'SENT' WHERE payment_instruction_id = '4f000000-0000-0000-0000-000000000005'$q$,
-    '23514', 'new row for relation "payment_instruction" violates check constraint');
+    '23514', 'new row for relation "payment_instruction" violates check constraint "payment_instruction_check"');
 END $$;
 BEGIN;
 SELECT pg_temp.as_a();
