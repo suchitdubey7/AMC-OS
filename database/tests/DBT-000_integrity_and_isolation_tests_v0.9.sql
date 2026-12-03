@@ -219,6 +219,7 @@ COMMIT;
 DO $$
 BEGIN
   PERFORM set_config('app.tenant_id','00000000-0000-0000-0000-00000000000a', true);
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000001', true);   -- DDL-002: order moves need an acting user
   BEGIN
     UPDATE trading.order SET state = 'FILLED' WHERE order_id = '70000000-0000-0000-0000-000000000001';
     RAISE EXCEPTION 'T4a FAIL: illegal transition allowed';

@@ -1552,8 +1552,13 @@ CREATE TRIGGER order_author BEFORE INSERT OR UPDATE ON trading.order
 --     scope), which the application checks; the database does not check role or scheme scope;
 --   * a service identity never sends an order into the compliance check (submit, AMEND, REROUTE)
 --     and never makes a new version outside DRAFT (ADR-0008: AI reads and proposes only; PRD-005 §7).
+--   * a state move or a new version needs an acting user (NO_ACTOR), as an insert already does,
+--     and a service identity never approves (-> APPROVED, -> OVERRIDE_APPROVED; AGENTS.md §2.1).
 -- Added, filled from created_by, then made NOT NULL, so the same steps work as a migration on a
--- database that already holds orders.
+-- database that already holds orders.  In such a migration an order whose author is a service
+-- identity must be given its human owner by hand first (the owner check runs only on insert).
+-- Rollback: DROP TRIGGER order_owner ON trading.order; DROP FUNCTION trading.tg_order_owner();
+-- ALTER TABLE trading.order DROP COLUMN owner_user_id (and restore tg_warn_ack_check to created_by).
 ALTER TABLE trading.order ADD COLUMN owner_user_id uuid;
 UPDATE trading.order SET owner_user_id = created_by WHERE owner_user_id IS NULL;
 ALTER TABLE trading.order ALTER COLUMN owner_user_id SET NOT NULL;
@@ -1572,6 +1577,17 @@ BEGIN
   END IF;
   IF NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id THEN
     RAISE EXCEPTION 'IMMUTABLE_RECORD: an order''s owner never changes' USING ERRCODE = '42501';
+  END IF;
+  IF (NEW.state IS DISTINCT FROM OLD.state OR NEW.order_version <> OLD.order_version)
+     AND platform.current_user_id() IS NULL THEN
+    RAISE EXCEPTION 'NO_ACTOR: a state move or new version of order % needs an acting user (app.user_id)', NEW.order_id
+      USING ERRCODE = '42501';
+  END IF;
+  IF NEW.state IN ('APPROVED','OVERRIDE_APPROVED') AND NEW.state IS DISTINCT FROM OLD.state
+     AND EXISTS (SELECT 1 FROM identity.app_user u
+                  WHERE u.tenant_id = NEW.tenant_id AND u.user_id = platform.current_user_id() AND u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: a service identity cannot approve order % (AGENTS.md §2.1)', NEW.order_id
+      USING ERRCODE = '42501';
   END IF;
   IF ((NEW.state = 'PENDING_COMPLIANCE' AND OLD.state <> 'PENDING_COMPLIANCE')
       OR (NEW.order_version <> OLD.order_version AND OLD.state <> 'DRAFT'))

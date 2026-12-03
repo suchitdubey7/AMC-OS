@@ -576,6 +576,16 @@ BEGIN
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
   UPDATE trading.order SET state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000006';
   PERFORM pg_temp.ok('T8aa a person-created order may be submitted by another fund manager (BA-005 scope, checked by the application)');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T8ab a service identity cannot approve an order (AGENTS.md §2.1)',
+    $q$UPDATE trading.order SET state = 'APPROVED' WHERE order_id = '70000000-0000-0000-0000-000000000003'$q$,
+    '42501', 'NOT_ORDER_FUND_MANAGER: a service identity cannot approve');
+  PERFORM set_config('app.user_id', '', true);
+  PERFORM set_config('app.transition_cause', 'AMEND', true);
+  PERFORM pg_temp.expect_fail('T8ac an order cannot be amended or moved with no acting user',
+    $q$UPDATE trading.order SET quantity = 500000, order_version = 5, state = 'PENDING_COMPLIANCE' WHERE order_id = '70000000-0000-0000-0000-000000000002'$q$,
+    '42501', 'NO_ACTOR');
+  PERFORM set_config('app.transition_cause', '', true);
 END $$;
 
 -- =====================================================================
