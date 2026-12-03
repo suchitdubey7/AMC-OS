@@ -400,8 +400,9 @@ BEGIN
     '42501', 'IMMUTABLE_RECORD');
   -- The OMS records Compliance's decision and acts on it.
   PERFORM pg_temp.as_a();
-  INSERT INTO trading.override_ref (tenant_id, override_id, order_id, order_version, decision, decided_at)
-  VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000010',1,'APPROVED',now());
+  INSERT INTO trading.override_ref (tenant_id, override_id, order_id, order_version, decision, decided_at, recorded_by)
+  VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000010',1,'APPROVED',now(),
+          '10000000-0000-0000-0000-000000000004');
   UPDATE trading.order SET state = 'OVERRIDE_APPROVED' WHERE order_id = '70000000-0000-0000-0000-000000000010';
   UPDATE trading.order SET state = 'PENDING_APPROVAL' WHERE order_id = '70000000-0000-0000-0000-000000000010';
   PERFORM pg_temp.ok('T3j with its override recorded, the blocked order goes on to approval');
@@ -433,7 +434,7 @@ INSERT INTO compliance.check_result (tenant_id, checked_on, result_id, check_kin
  ('00000000-0000-0000-0000-00000000000a','2026-11-24','c4000000-0000-0000-0000-000000000013','PRE_TRADE','30000000-0000-0000-0000-000000000001',
   '70000000-0000-0000-0000-000000000013',1,'c2000000-0000-0000-0000-000000000001',1,'BLOCK','\x01','c3000000-0000-0000-0000-000000000013'),
  ('00000000-0000-0000-0000-00000000000a','2026-11-24','c4000000-0000-0000-0000-000000000014','PRE_TRADE','30000000-0000-0000-0000-000000000001',
-  '70000000-0000-0000-0000-000000000013',1,'c2000000-0000-0000-0000-000000000001',1,'BLOCK','\x02','c3000000-0000-0000-0000-000000000013');
+  '70000000-0000-0000-0000-000000000013',1,'c2000000-0000-0000-0000-000000000001',1,'INDETERMINATE','\x02','c3000000-0000-0000-0000-000000000013');
 UPDATE compliance.check_run SET state = 'COMPLETED' WHERE check_run_id = 'c3000000-0000-0000-0000-000000000013';
 INSERT INTO compliance.pretrade_override (tenant_id, override_id, order_id, order_version, check_run_id, reason)
 VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000013','70000000-0000-0000-0000-000000000013',1,
@@ -451,17 +452,17 @@ DO $$
 DECLARE v uuid;
 BEGIN
   PERFORM pg_temp.as_a();
-  PERFORM pg_temp.expect_fail('T3m an override that does not name every BLOCK result of its run is not approved (FR-D08-024)',
+  PERFORM pg_temp.expect_fail('T3m an override that does not name every BLOCK / INDETERMINATE result of its run is not approved (FR-D08-024)',
     $q$UPDATE compliance.pretrade_override SET state = 'APPROVED', approval_request_id = 'f0000000-0000-0000-0000-0000000000c9'
         WHERE override_id = 'c6000000-0000-0000-0000-000000000013'$q$, '23514', 'RESULT_NOT_NAMED');
   INSERT INTO compliance.pretrade_override_result (tenant_id, override_id, checked_on, result_id)
   VALUES ('00000000-0000-0000-0000-00000000000a','c6000000-0000-0000-0000-000000000013','2026-11-24','c4000000-0000-0000-0000-000000000014');
   UPDATE compliance.pretrade_override SET state = 'APPROVED', approval_request_id = 'f0000000-0000-0000-0000-0000000000c9'
    WHERE override_id = 'c6000000-0000-0000-0000-000000000013';
-  PERFORM pg_temp.ok('T3n with both BLOCK results named the override is approved');
+  PERFORM pg_temp.ok('T3n with the BLOCK and the INDETERMINATE result named the override is approved');
   SELECT recorded_by INTO v FROM trading.override_ref WHERE override_id = 'c6000000-0000-0000-0000-000000000001';
   IF v <> '10000000-0000-0000-0000-000000000002' THEN RAISE EXCEPTION 'T3o FAIL: recorded_by %', v; END IF;
-  PERFORM pg_temp.ok('T3o the OMS copy records the acting user as its recorder');
+  PERFORM pg_temp.ok('T3o the OMS copy records the acting user as its recorder (a typed-in value is replaced)');
 END $$;
 
 -- Copies that do not match Compliance's record (EA-003 B2: found by reconciliation, not prevented).
@@ -1059,7 +1060,31 @@ BEGIN
   PERFORM pg_temp.expect_fail('T9o2 a rejected channel blocks PUBLISHED',
     $q$UPDATE nav.nav_run SET state = 'PUBLISHED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003'$q$, '23514', 'NAV_GATE');
   PERFORM set_config('app.transition_cause', 'RESEND', true);
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T9o4 a service identity cannot re-send a rejected channel (AGENTS.md §2.1)',
+    $q$UPDATE nav.nav_publication SET business_status = 'PENDING', delivery_state = 'READY' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001'$q$,
+    '42501', 'NOT_A_CHECKER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
   UPDATE nav.nav_publication SET business_status = 'PENDING', delivery_state = 'READY' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
+  PERFORM set_config('app.transition_cause', '', true);
+  -- A second channel that was never sent; the re-queued AMFI channel (sent before) cannot be cancelled.
+  INSERT INTO nav.nav_publication (tenant_id, publication_id, nav_run_id, channel, connection_id, idempotency_key, client_reference)
+  VALUES ('00000000-0000-0000-0000-00000000000a','b0000000-0000-0000-0000-000000000002','90000000-0000-0000-0000-000000000003','WEBSITE',
+          gen_random_uuid(),'wf-n3:web','N3-WEB');
+  PERFORM pg_temp.expect_fail('T9o5 a channel that was sent (and rejected) cannot be cancelled to let the NAV through',
+    $q$UPDATE nav.nav_publication SET business_status = 'CANCELLED', status_reason = 'skip' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001'$q$,
+    '23514', 'ALREADY_SENT');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T9o6 a service identity cannot cancel a channel',
+    $q$UPDATE nav.nav_publication SET business_status = 'CANCELLED', status_reason = 'skip' WHERE publication_id = 'b0000000-0000-0000-0000-000000000002'$q$,
+    '42501', 'NOT_A_CHECKER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
+  PERFORM pg_temp.expect_fail('T9o7 a cancellation needs a reason',
+    $q$UPDATE nav.nav_publication SET business_status = 'CANCELLED' WHERE publication_id = 'b0000000-0000-0000-0000-000000000002'$q$,
+    '23514', 'NO_REASON');
+  UPDATE nav.nav_publication SET business_status = 'CANCELLED', status_reason = 'Website upload done by hand (FR-D11-023)'
+   WHERE publication_id = 'b0000000-0000-0000-0000-000000000002';
+  PERFORM pg_temp.ok('T9o8 a channel never sent is cancelled by a person with a reason');
   PERFORM set_config('app.transition_cause', '', true);
   UPDATE nav.nav_publication SET delivery_state = 'SENT' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
   UPDATE nav.nav_publication SET delivery_state = 'ACKNOWLEDGED' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
@@ -1095,6 +1120,12 @@ BEGIN
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
   PERFORM pg_temp.ok('T9r an approved correction run supersedes the published run in the same transaction');
+  INSERT INTO nav.nav_publication (tenant_id, publication_id, nav_run_id, channel, connection_id, idempotency_key, client_reference)
+  VALUES ('00000000-0000-0000-0000-00000000000a','b0000000-0000-0000-0000-000000000004','90000000-0000-0000-0000-000000000004','RTA',
+          gen_random_uuid(),'wf-n4:rta','N4-RTA');
+  PERFORM pg_temp.expect_fail('T9r2 the run''s last channel cannot be cancelled (the run would be stuck)',
+    $q$UPDATE nav.nav_publication SET business_status = 'CANCELLED', status_reason = 'not needed' WHERE publication_id = 'b0000000-0000-0000-0000-000000000004'$q$,
+    '23514', 'LAST_CHANNEL');
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
   PERFORM pg_temp.expect_fail('T9s a shadow NAV''s arithmetic must hold',
     $q$INSERT INTO nav.shadow_nav (tenant_id, nav_date, plan_id, shadow_run_id, nav_unrounded, net_assets, units_outstanding, engine_version, input_manifest)

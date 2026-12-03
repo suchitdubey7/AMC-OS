@@ -2488,7 +2488,7 @@ CREATE TABLE nav.nav_publication (
   delivery_state   text NOT NULL DEFAULT 'READY',
   business_status  text NOT NULL DEFAULT 'PENDING',
   status_reason    text,
-  sent_at          timestamptz,
+  sent_at          timestamptz,                 -- the FIRST send; every send is an attempt row
   created_at       timestamptz NOT NULL DEFAULT now(),
   created_by       uuid DEFAULT platform.current_user_id(),
   updated_at       timestamptz NOT NULL DEFAULT now(),
@@ -2529,6 +2529,42 @@ INSERT INTO nav.nav_publication_business_transition (from_state, to_state, cause
   ('REJECTED','PENDING','RESEND');
 INSERT INTO nav.nav_publication_delivery_transition (from_state, to_state, cause) VALUES
   ('ACKNOWLEDGED','READY','RESEND');
+-- A RESEND and a cancellation are a person's decisions (never a service identity: AI never
+-- publishes NAV or overrides a control, AGENTS.md §2.1).  A channel may be cancelled only before it
+-- was ever sent (sent_at is the time of the FIRST send; later sends are attempt rows) and with a
+-- reason, and never if it is the run's last channel that is not cancelled, so a NAV that a channel
+-- received or rejected is never counted as published without that channel, and a run is never left
+-- with no channel at all (review STEP-16c round 2).  [ASSUMPTION — Q96]
+CREATE OR REPLACE FUNCTION nav.tg_nav_publication_decisions() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE v_user uuid := platform.current_user_id();
+BEGIN
+  IF (NEW.business_status = 'CANCELLED' AND OLD.business_status <> 'CANCELLED')
+     OR (NEW.business_status = 'PENDING' AND OLD.business_status = 'REJECTED') THEN
+    IF v_user IS NULL OR NOT EXISTS (SELECT 1 FROM identity.app_user u WHERE u.tenant_id = NEW.tenant_id
+                                       AND u.user_id = v_user AND u.status = 'ACTIVE' AND NOT u.is_service_identity) THEN
+      RAISE EXCEPTION 'NOT_A_CHECKER: re-sending or cancelling a NAV publication is a person''s decision (AGENTS.md §2.1)'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  IF NEW.business_status = 'CANCELLED' AND OLD.business_status <> 'CANCELLED' THEN
+    IF OLD.sent_at IS NOT NULL THEN
+      RAISE EXCEPTION 'ALREADY_SENT: publication % was sent; it cannot be cancelled (re-send it instead)', NEW.publication_id
+        USING ERRCODE = '23514';
+    END IF;
+    IF NEW.status_reason IS NULL OR btrim(NEW.status_reason) = '' THEN
+      RAISE EXCEPTION 'NO_REASON: cancelling publication % needs a reason', NEW.publication_id USING ERRCODE = '23514';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM nav.nav_publication p WHERE p.tenant_id = NEW.tenant_id AND p.nav_run_id = NEW.nav_run_id
+                      AND p.publication_id <> NEW.publication_id AND p.business_status <> 'CANCELLED') THEN
+      RAISE EXCEPTION 'LAST_CHANNEL: publication % is the run''s last channel; it cannot be cancelled', NEW.publication_id
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER nav_publication_decisions BEFORE UPDATE ON nav.nav_publication
+  FOR EACH ROW EXECUTE FUNCTION nav.tg_nav_publication_decisions();
 CREATE TABLE nav.nav_publication_attempt (
   tenant_id     uuid NOT NULL,
   attempt_id    uuid NOT NULL DEFAULT gen_random_uuid(),
