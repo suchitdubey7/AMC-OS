@@ -221,7 +221,7 @@ The owner decisions D-28…D-75 add or narrow rights that BA-005 does not yet ha
 
 | Branch | Why |
 | --- | --- |
-| `wp4-step16b-owner-answer-q92` | Merge gate run 3 Dec 2026, four times (last in the Step 16d run; CI success): FAIL on G4 only (LOOP_STATE-only change, no review file); G1, G2, G3, G5, G6 pass. Records your Q92 answer (D-78) and your merge of Steps 16a–16b. Merge first |
+| `wp4-step16b-owner-answer-q92` | Merge gate run 3 Dec 2026, five times (last in the Step 16e run; CI success): FAIL on G4 only (LOOP_STATE-only change, no review file); G1, G2, G3, G5, G6 pass. Records your Q92 answer (D-78) and your merge of Steps 16a–16b. Merge first |
 | `wp4-step16bb-review-fixes` | Changes `database/` (owner-only, gate G2); CI success; review STEP-16bb round 1 has no Blocker or Major. Merge after `wp4-step16b-owner-answer-q92` |
 | `wp4-step16bc-owner-answers-q93-q94` | Changes `database/` (owner-only, gate G2); CI success; review STEP-16bc round 2 has no Blocker or Major (all its findings fixed except the trailer Nit). Merge after `wp4-step16bb-review-fixes` |
 | `wp4-step16c-ddl-compliance-risk-accounting-nav` | Changes `database/` (owner-only, gate G2); CI success; review STEP-16c round 3 has no Blocker or Major (its Minors fixed after round 3). Merge after `wp4-step16bc-owner-answers-q93-q94` |
