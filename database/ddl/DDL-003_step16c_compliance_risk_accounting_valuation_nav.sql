@@ -2534,13 +2534,21 @@ INSERT INTO nav.nav_publication_delivery_transition (from_state, to_state, cause
 -- was ever sent (sent_at is the time of the FIRST send; later sends are attempt rows) and with a
 -- reason, and never if it is the run's last channel that is not cancelled, so a NAV that a channel
 -- received or rejected is never counted as published without that channel, and a run is never left
--- with no channel at all (review STEP-16c round 2).  [ASSUMPTION — Q96]
+-- with no channel at all (review STEP-16c round 2).  This relies on sent_at being set once (DDL-002
+-- platform.tg_instruction_keys_fixed).  Any move with cause RESEND needs a person; the run row is
+-- locked before the last-channel count, so two cancellations at once cannot both pass; the reason
+-- of a cancelled channel never changes afterwards (review STEP-16c round 3).  [ASSUMPTION — Q96]
 CREATE OR REPLACE FUNCTION nav.tg_nav_publication_decisions() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE v_user uuid := platform.current_user_id();
 BEGIN
+  IF OLD.business_status = 'CANCELLED' AND NEW.status_reason IS DISTINCT FROM OLD.status_reason THEN
+    RAISE EXCEPTION 'IMMUTABLE_RECORD: the reason of cancelled publication % never changes', NEW.publication_id USING ERRCODE = '42501';
+  END IF;
   IF (NEW.business_status = 'CANCELLED' AND OLD.business_status <> 'CANCELLED')
-     OR (NEW.business_status = 'PENDING' AND OLD.business_status = 'REJECTED') THEN
+     OR (NEW.business_status = 'PENDING' AND OLD.business_status = 'REJECTED')
+     OR ((NEW.delivery_state, NEW.business_status) IS DISTINCT FROM (OLD.delivery_state, OLD.business_status)
+         AND current_setting('app.transition_cause', true) = 'RESEND') THEN
     IF v_user IS NULL OR NOT EXISTS (SELECT 1 FROM identity.app_user u WHERE u.tenant_id = NEW.tenant_id
                                        AND u.user_id = v_user AND u.status = 'ACTIVE' AND NOT u.is_service_identity) THEN
       RAISE EXCEPTION 'NOT_A_CHECKER: re-sending or cancelling a NAV publication is a person''s decision (AGENTS.md §2.1)'
@@ -2555,6 +2563,7 @@ BEGIN
     IF NEW.status_reason IS NULL OR btrim(NEW.status_reason) = '' THEN
       RAISE EXCEPTION 'NO_REASON: cancelling publication % needs a reason', NEW.publication_id USING ERRCODE = '23514';
     END IF;
+    PERFORM 1 FROM nav.nav_run r WHERE r.tenant_id = NEW.tenant_id AND r.nav_run_id = NEW.nav_run_id FOR UPDATE;
     IF NOT EXISTS (SELECT 1 FROM nav.nav_publication p WHERE p.tenant_id = NEW.tenant_id AND p.nav_run_id = NEW.nav_run_id
                       AND p.publication_id <> NEW.publication_id AND p.business_status <> 'CANCELLED') THEN
       RAISE EXCEPTION 'LAST_CHANNEL: publication % is the run''s last channel; it cannot be cancelled', NEW.publication_id

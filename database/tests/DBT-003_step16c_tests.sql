@@ -1085,10 +1085,20 @@ BEGIN
   UPDATE nav.nav_publication SET business_status = 'CANCELLED', status_reason = 'Website upload done by hand (FR-D11-023)'
    WHERE publication_id = 'b0000000-0000-0000-0000-000000000002';
   PERFORM pg_temp.ok('T9o8 a channel never sent is cancelled by a person with a reason');
+  PERFORM pg_temp.expect_fail('T9o10 the reason of a cancelled channel never changes',
+    $q$UPDATE nav.nav_publication SET status_reason = NULL WHERE publication_id = 'b0000000-0000-0000-0000-000000000002'$q$,
+    '42501', 'IMMUTABLE_RECORD');
   PERFORM set_config('app.transition_cause', '', true);
   UPDATE nav.nav_publication SET delivery_state = 'SENT' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
   UPDATE nav.nav_publication SET delivery_state = 'ACKNOWLEDGED' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
   PERFORM pg_temp.ok('T9o3 a rejected channel is re-sent (RESEND) under the same keys');
+  PERFORM set_config('app.transition_cause', 'RESEND', true);
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T9o9 a service identity cannot re-send an acknowledged channel either (any RESEND needs a person)',
+    $q$UPDATE nav.nav_publication SET delivery_state = 'READY' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001'$q$,
+    '42501', 'NOT_A_CHECKER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
+  PERFORM set_config('app.transition_cause', '', true);
   UPDATE nav.nav_publication SET business_status = 'ACCEPTED' WHERE publication_id = 'b0000000-0000-0000-0000-000000000001';
   UPDATE nav.nav_run SET state = 'PUBLISHED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000003';
   PERFORM pg_temp.ok('T9p with every channel acknowledged and accepted the NAV is PUBLISHED');
