@@ -205,6 +205,8 @@ The owner decisions D-28…D-75 add or narrow rights that BA-005 does not yet ha
 
 | Branch | Why |
 | --- | --- |
+| `wp4-step16b-owner-answer-q92` | Merge gate run 3 Dec 2026 (CI success): FAIL on G4 only (LOOP_STATE-only change, no review file); G1, G2, G3, G5, G6 pass. Records your Q92 answer (D-78) and your merge of Steps 16a–16b. Merge first |
+| `wp4-step16bb-review-fixes` | Changes `database/` (owner-only, gate G2); CI success; review STEP-16bb round 1 has no Blocker or Major. Merge after `wp4-step16b-owner-answer-q92` |
 | — | **Accept ADR-0020** (owner as interim ARB): it is merged as Draft; until it is accepted Step 16 leaves out the ADR-0020 items |
 | — | Add a CI job for `tests/contracts` (`.github/` is owner-only; from Step 13) |
 | — | EA-008 §5 next revision: add the `WITHDRAWN` status and the D-77 lookup rule (DA-001 §11 already has them; from the Step 16a fix round, review STEP-16ab round 1 finding 5) |
