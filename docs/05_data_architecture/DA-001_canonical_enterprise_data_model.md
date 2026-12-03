@@ -2,11 +2,11 @@
 id: DA-001
 title: Canonical Enterprise Data Model — entities, keys, time model, ownership and ERDs for all 23 schemas
 status: Draft
-version: 0.1
+version: 0.2
 owner: Data Architect
 approver: Project owner (interim ARB)
 work_package: WP4 / Step 15
-last_updated: 2026-11-22
+last_updated: 2026-11-24
 ---
 
 # DA-001 — Canonical Enterprise Data Model
@@ -17,7 +17,7 @@ This document is the one agreed list of the things AMC OS stores, which module o
 
 **Status of every decision in this document:** **[DES]** — a design proposal for the owner (interim ARB) to accept or change, unless another label is shown. No regulatory fact is stated here; retention periods, statutory record lists and the like stay **[VAL]** for REG-001 (Step 25). No business rule (rate, threshold, cut-off, formula) is set here: where the data model needs one, the rule is an owner question and the model is built so the rule is **data**, not code.
 
-**Depends on ADR-0020 (not yet drafted; owner-only folder).** Three parts of this model move tables between schemas or change who may write a table: the trade record and allocation results move to `execution` (EA-003 T1), corporate actions move to `operations` (EA-003 T3), and every schema gets its own outbox, delivery, inbox, dead-letter and idempotency tables written only by its own database role (EA-003 T15, EA-007 D1–D6). GOV-002 §2 requires an ADR before such changes are built. This document shows the **target** model so the owner can see the whole picture; Step 16 must not build the moved tables or the per-module roles until ADR-0020 is accepted. Every such entity is marked **(ADR-0020)** in §4.
+**Depends on ADR-0020 (drafted and merged as Draft on 24 Nov 2026, not yet accepted by the owner; owner-only folder).** Three parts of this model move tables between schemas or change who may write a table: the trade record and allocation results move to `execution` (EA-003 T1), corporate actions move to `operations` (EA-003 T3), and every schema gets its own outbox, delivery, inbox, dead-letter and idempotency tables written only by its own database role (EA-003 T15, EA-007 D1–D6). GOV-002 §2 requires an ADR before such changes are built. This document shows the **target** model so the owner can see the whole picture; Step 16 must not build the moved tables or the per-module roles until ADR-0020 is accepted. Every such entity is marked **(ADR-0020)** in §4.
 
 **Plain-language terms**
 
@@ -855,7 +855,7 @@ No new NFR is proposed. The provenance rule (M9, §3.3) is already required by N
 
 | # | Gap | Closed by |
 | --- | --- | --- |
-| G1 | ADR-0020 is not drafted; DM-4, DM-7, DM-8, DM-17, DM-18, DM-20 wait for it | Owner (owner-only folder) |
+| G1 | ADR-0020 is drafted (Draft) but not accepted; DM-4, DM-7, DM-8, DM-17, DM-18, DM-20 wait for it | Owner (owner-only folder) |
 | G2 | Which order states may be amended, and where a re-route re-enters | Owner question Q81 |
 | G3 | Postings to a SOFT_CLOSED period | Owner question Q82; FE-02 (Step 21) |
 | G4 | Retention periods for every retention class | REG-001 (Step 25) **[VAL]** |
@@ -867,6 +867,32 @@ No new NFR is proposed. The provenance rule (M9, §3.3) is already required by N
 | G10 | Which module owns the IDCW declaration (the record `investor.idcw_expected` points at): Product (scheme event) or Accounting (distributable surplus) | FE-02 (Step 21) and the next PRD-002 / PRD-010 revision |
 | G11 | Whether the D-60 approvals of a new assistant version are given once by the vendor or by each AMC | Owner question Q83 |
 | G12 | The RTA record sequence or version field used in the de-duplication key (DM-9) | Confirm with CAMS / KFin (INT-006, INT-007) |
+
+## 11. Implementation notes from Step 16
+
+Step 16 builds this model as SQL in parts (16a–16e, one per schema group). Where the DDL differs from a row in §4, the difference and the reason are listed here, so the next revision of §4 can take them in.
+
+| Part | Entity | Difference from §4 | Reason |
+| --- | --- | --- | --- |
+| 16a ([DDL-001](../../database/ddl/DDL-001_step16a_foundation_platform_identity_audit_master.sql)) | `master.security` | The anchor keeps `isin` and `instrument_type` as well as the ID | A new ISIN is a new security (§3.1 rule 3 allows a never-changing code on the anchor); the instrument type decides which checks apply to every version |
+| 16a | `master.benchmark`, `master.credit_rating` | The anchor keeps `variant` (benchmark) and subject, agency and scale (rating) | These never change for one benchmark or one rating line; the rating itself and the outlook are versioned |
+| 16a | `master.benchmark_level`, `master.benchmark_constituent` | `version_no` added to the key | Insert-only facts need a correction path (M12); a vendor correction is a new version |
+| 16a | `identity.recertification_item` | Key `(campaign_id, grant_id)` instead of `(campaign_id, user_id, role_code)` | With grant anchors one user can hold one role under two grants with different scopes; each grant is reviewed |
+| 16a | All state-machine entities | The first state is the transition `(NEW) → <first state>` with cause `CREATE`; other moves use the cause in `app.transition_cause` (default `STATE_CHANGE`) | Makes M14's `cause` column checkable without one trigger per table |
+| 16a | All bi-temporal version tables | Rules BT-1…BT-5 **[DES]** (DDL-001 §00): (1) a version states the truth for its own period and closes every older current version of the same key that overlaps it; (2) what an older version said **before** the new version's start is kept (re-inserted as a continuation); (3) what it said **after** the new version's end is dropped unless restated, so an end-dated version ends the key from that date (revoking a grant, removing a right, retiring a code); (4) a current version can be retracted by setting `superseded_at`, which the database stamps; (5) `recorded_at` and `superseded_at` are the database clock, and one correction uses one instant. Continuations are not re-checked against today's signing or format rules. The "no overlap among current versions" constraints are checked at commit, so a module must not `SET CONSTRAINTS … IMMEDIATE` before it inserts a version | M7 asks for corrections and "as known on X" answers; the module also needs to end validity (revocation) and to make forward-dated changes without leaving earlier dates empty; one instant per correction avoids moments with two or no current versions |
+| 16a | `platform.business_calendar`, `master.security_schedule` | One current row per date key is an exclusion constraint checked at commit (not a unique index) | A unique index is checked at insert, before the trigger can close the old row, so corrections would be impossible |
+| 16a | History tables (`<entity>_history`) | A direct insert is refused; only the state-machine trigger writes them (it runs at trigger depth 2). Application roles have no `TEMPORARY` privilege and no `CREATE` on any schema, so they cannot run their own triggers | Forged history rows; done without a `SECURITY DEFINER` function, so it does not depend on ADR-0020 |
+| 16a | Loaded rows (M9) | A new row may cite only a load run that is still `RUNNING` (read `FOR SHARE`); a run's identity, file and business date never change. The step that completes a run must lock it (`SELECT … FOR UPDATE`) before counting its rows | A finished or failed run takes no more rows, so its counts stay true |
+| 16a | `platform.config_version` | **[ASSUMPTION — owner Q85]** A version holds the tenant's complete configuration and applies from its start date until a later approved version starts (open-ended period); the version in force on a date is the approved one with the latest start on or before it; two approved versions may not start on the same date. This replaces M6's "never overlap" for configuration versions until Q85 is answered. The validator sends a hash of the values it checked and the move to `VALIDATED` is refused if they changed; content is frozen from `SUBMITTED`; `approved_on` is set by the database at approval. There is no checker column: the checker is on the approval request (§3.6) | EA-008 §5 says a newer version becomes effective and the older one is superseded, but does not say how a date's version is found or whether a version may hold only some keys; the stricter whole-version reading is used until the owner answers |
+| 16a | `platform.subscription`, `subscription_version`, `tenant_entitlement`, `usage_meter`; `identity.permission`, `master.currency`, `trading.order_state_transition` | Not writable by the application role | Written by the cell agent or the migration owner only (DM-16, M3) until ADR-0020's roles exist |
+| 16a | `platform.tenant` | New rule: a tenant that is not `ONBOARDING` must name its cell (`cell_id`) | DM-16 adds `cell_id`; a live tenant without a cell would be unplaceable |
+| 16a | `platform.code_list`, `platform.code_value` | Keyed with `version_no` | Code lists are versioned (VR) |
+| 16a | `platform.usage_meter` | `module_code` added to the key (default `ALL`) | Usage can be counted per module (D-26) |
+| 16a | `platform.feature_flag`, `platform.schedule_entry` | Built as mutable rows with an approval reference, not as approved versions | Each change is approved and audited through the audit write function; a version table adds nothing until DBE-001 shows a need |
+| 16a | `master.security` | No separate "approval status" column | The golden record is approved through the steward request (WF-041) and the approval reference on each version |
+| 16a | `platform.organisation_unit_version` | The unit tree is checked for cycles at commit | — |
+| 16a | M4 | Foreign keys to `platform.cell` are allowed (only `platform` tables point at it) | `platform.cell` is a product-level reference table like `platform.tenant` |
+| 16a | States of `identity.role_grant_request`, `identity.recertification_campaign`, `identity.recertification_item`, `master.steward_request`, `master.match_candidate` | State lists are **[ASSUMPTION]** | No source document fixes them; they are rows in transition tables and can be changed by migration |
 
 ## Sources
 
