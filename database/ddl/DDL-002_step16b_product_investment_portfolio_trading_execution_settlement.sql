@@ -1405,8 +1405,9 @@ INSERT INTO trading.order_state_transition (from_state, to_state, cause) VALUES
   ('COMPLIANCE_BLOCKED','PENDING_COMPLIANCE','AMEND'),
   ('PENDING_APPROVAL','PENDING_COMPLIANCE','AMEND'),
   ('REJECTED_BY_BROKER','PENDING_COMPLIANCE','REROUTE'),
-  -- [ASSUMPTION — owner Q93] an order whose compliance WARN is not acknowledged (or that is no
-  -- longer wanted before its check ends) is withdrawn by cancelling it from PENDING_COMPLIANCE.
+  -- [ASSUMPTION — owner Q93] an order whose compliance WARN is not acknowledged is withdrawn by
+  -- cancelling it from PENDING_COMPLIANCE.  The move is open to every PENDING_COMPLIANCE order,
+  -- whatever its outcome; PRD-005 §4.3 needs it added once Q93 is answered.
   ('PENDING_COMPLIANCE','CANCELLED','STATE_CHANGE');
 COMMENT ON TABLE trading.order_state_transition IS
   'Product-level list of allowed order moves with cause (DA-001 M3, M14, DM-5, DM-6). No tenant column; read-only for application roles.';
@@ -1536,6 +1537,7 @@ CREATE TRIGGER order_state_machine BEFORE INSERT OR UPDATE ON trading.order
   FOR EACH ROW EXECUTE FUNCTION trading.tg_order_state();
 -- The order's author (created_by) is the acting user, never a typed-in value (D-78: the author is
 -- the order's fund manager, who alone may acknowledge a WARN).  Fires before order_state_machine.
+-- On UPDATE it keeps the old value, so a typed-in change of created_by is silently ignored.
 CREATE TRIGGER order_author BEFORE INSERT OR UPDATE ON trading.order
   FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('created_by');
 
@@ -2335,8 +2337,13 @@ CREATE OR REPLACE FUNCTION settlement.tg_valid_on_date() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE v_date date;
 BEGIN
-  -- Take the same key lock as a new version, END or RETRACT of the account / SSI (BT-3), so a closure
-  -- committing at the same moment is either seen here or is refused (KEY_BUSY) and retried after this send.
+  -- Take the same key lock as a new version, END or RETRACT of the account / SSI (BT-3): whichever of
+  -- the send and the closure takes the lock first goes ahead, the other is refused (KEY_BUSY, 40001)
+  -- and must retry.  Like every BT write this relies on READ COMMITTED (a fresh snapshot after the lock).
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'ISOLATION_NOT_SUPPORTED: %.% instructions are checked only under READ COMMITTED', TG_TABLE_SCHEMA, TG_TABLE_NAME
+      USING ERRCODE = '0A000';
+  END IF;
   IF TG_TABLE_NAME = 'payment_instruction' THEN
     PERFORM platform.bt_lock_key('settlement.scheme_bank_account_version', ARRAY['tenant_id','account_id'],
                                  jsonb_build_object('tenant_id', NEW.tenant_id, 'account_id', NEW.account_id));
