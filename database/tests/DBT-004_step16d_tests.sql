@@ -85,8 +85,8 @@ BEGIN
   END LOOP;
   SELECT count(*) INTO n FROM pg_class k JOIN pg_namespace s ON s.oid = k.relnamespace
    WHERE k.relkind = 'r' AND s.nspname IN ('workflow','operations','documents','investor') AND k.relname LIKE '%\_transition';
-  IF n <> 28 THEN RAISE EXCEPTION 'C2 FAIL: expected 28 transition tables in part d, found %', n; END IF;
-  PERFORM pg_temp.ok('C2 all 28 transition tables of part d: initial states as listed, read-only for the application');
+  IF n <> 29 THEN RAISE EXCEPTION 'C2 FAIL: expected 29 transition tables in part d, found %', n; END IF;
+  PERFORM pg_temp.ok('C2 all 29 transition tables of part d: initial states as listed, read-only for the application');
 END $$;
 
 DO $$
@@ -261,6 +261,17 @@ BEGIN
     $q$INSERT INTO workflow.approval_decision (tenant_id, request_id, approver_user_id, decision, comment)
        VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000001001','10000000-0000-0000-0000-000000000005','REJECT','late')$q$,
     '23514', 'PARENT_FROZEN');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000001');
+  INSERT INTO workflow.approval_request (tenant_id, request_id, object_type, object_id, action, maker_user_id, reason, expires_at)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000001003','nav.run','d4000000-0000-0000-0000-00000000aa03',
+          'nav.run.approve','10000000-0000-0000-0000-000000000001','NAV 3 Dec', now() - interval '1 minute');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
+  PERFORM pg_temp.expect_fail('T1j2 no decision on an expired request',
+    $q$INSERT INTO workflow.approval_decision (tenant_id, request_id, approver_user_id, decision)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000001003','10000000-0000-0000-0000-000000000002','APPROVE')$q$,
+    '23514', 'REQUEST_EXPIRED');
+  UPDATE workflow.approval_request SET status = 'EXPIRED' WHERE request_id = 'd4000000-0000-0000-0000-000000001003';
+  PERFORM pg_temp.ok('T1j3 a request past its expiry time is moved to EXPIRED');
 END $$;
 
 DO $$
@@ -432,6 +443,12 @@ BEGIN
     $q$UPDATE trading.order SET state = 'APPROVED' WHERE order_id = 'd4000000-0000-0000-0000-000000002003'$q$, '23514', 'NO_ORDER_APPROVAL');
   PERFORM pg_temp.expect_fail('T2f PENDING_APPROVAL -> REJECTED needs a REJECTED approval record',
     $q$UPDATE trading.order SET state = 'REJECTED' WHERE order_id = 'd4000000-0000-0000-0000-000000002003'$q$, '23514', 'NO_ORDER_APPROVAL');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T2f2 a service identity never rejects an order, even with a REJECTED copy (AGENTS.md §2.1)',
+    $q$INSERT INTO trading.approval_ref (tenant_id, order_id, order_version, basis, request_id, decision, decided_at)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000002003',2,'APPROVAL_REQUEST',gen_random_uuid(),'REJECTED',now());
+       UPDATE trading.order SET state = 'REJECTED' WHERE order_id = 'd4000000-0000-0000-0000-000000002003'$q$, '42501', 'NOT_ORDER_FUND_MANAGER');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000002');
   PERFORM pg_temp.expect_fail('T2g a WITHIN_AUTHORITY copy is always an approval, never a rejection',
     $q$INSERT INTO trading.approval_ref (tenant_id, order_id, order_version, basis, config_version_id, decision, decided_at)
        VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000002003',2,'WITHIN_AUTHORITY',
@@ -475,15 +492,22 @@ BEGIN
     $q$UPDATE operations.inbound_file SET parse_status = 'DUPLICATE', status_reason = 'dup' WHERE file_id = 'd4000000-0000-0000-0000-000000003002';
        UPDATE operations.inbound_file SET parse_status = 'PARSED' WHERE file_id = 'd4000000-0000-0000-0000-000000003002'$q$, '23514', 'ILLEGAL_TRANSITION');
   UPDATE operations.inbound_file SET parse_status = 'PARSED' WHERE file_id = 'd4000000-0000-0000-0000-000000003001';
-  INSERT INTO operations.load_run (tenant_id, load_run_id, inbound_file_id, adapter_name, adapter_version, canonical_family, business_date)
-  VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000003101','d4000000-0000-0000-0000-000000003001',
-          'custody_holdings','1.0.0','CUSTODY_HOLDINGS','2026-12-01');
-  PERFORM pg_temp.expect_fail('T3e LOADED needs every load run of the file finished (§3.3)',
+  PERFORM pg_temp.expect_fail('T3e LOADED needs at least one registered load of the file (§3.3)',
     $q$UPDATE operations.inbound_file SET parse_status = 'LOADED' WHERE file_id = 'd4000000-0000-0000-0000-000000003001'$q$, '23514', 'LOAD_NOT_FINISHED');
-  UPDATE operations.load_run SET status = 'COMPLETED', finished_at = now(), rows_loaded = 10, rows_quarantined = 0
-   WHERE load_run_id = 'd4000000-0000-0000-0000-000000003101';
+  -- Two modules load the file (Settlement D07 and Operations D12) and register through Operations.
+  INSERT INTO operations.file_load (tenant_id, file_id, module_code, load_run_ref) VALUES
+   ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000003001','D07','d4000000-0000-0000-0000-000000003101'),
+   ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000003001','D12','d4000000-0000-0000-0000-000000003102');
+  UPDATE operations.file_load SET state = 'FINISHED' WHERE module_code = 'D12' AND file_id = 'd4000000-0000-0000-0000-000000003001';
+  PERFORM pg_temp.expect_fail('T3e2 LOADED is refused while any module''s load of the file (here Settlement''s) is still running',
+    $q$UPDATE operations.inbound_file SET parse_status = 'LOADED' WHERE file_id = 'd4000000-0000-0000-0000-000000003001'$q$, '23514',
+    'LOAD_NOT_FINISHED: file d4000000-0000-0000-0000-000000003001 has 1 running and 1 finished');
+  UPDATE operations.file_load SET state = 'FINISHED' WHERE module_code = 'D07' AND file_id = 'd4000000-0000-0000-0000-000000003001';
   UPDATE operations.inbound_file SET parse_status = 'LOADED' WHERE file_id = 'd4000000-0000-0000-0000-000000003001';
-  PERFORM pg_temp.ok('T3f once its load runs are finished the file is LOADED');
+  PERFORM pg_temp.ok('T3f once every registered load is finished the file is LOADED, without reading other modules'' tables (EA-003 B2)');
+  PERFORM pg_temp.expect_fail('T3f2 no load is registered for a file that is already LOADED',
+    $q$INSERT INTO operations.file_load (tenant_id, file_id, module_code, load_run_ref)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000003001','D11',gen_random_uuid())$q$, '23514', 'PARENT_FROZEN');
   -- Outbound file register: insert-only.
   INSERT INTO operations.outbound_file (tenant_id, outbound_file_id, connection_id, recipient, file_type, business_date, object_key, sha256,
                                         instruction_type, instruction_id)
@@ -662,6 +686,9 @@ BEGIN
   PERFORM pg_temp.expect_fail('T3ai items of a closed day never change',
     $q$UPDATE operations.day_close_item SET status = 'OPEN', exception_id = NULL WHERE item_code = 'BANK_RECON'$q$, '23514', 'PARENT_FROZEN');
   UPDATE operations.day_plan SET state = 'CLOSED' WHERE business_date = '2026-12-01';
+  PERFORM pg_temp.expect_fail('T3aj a critical exception is not raised on a day already closed',
+    $q$INSERT INTO operations.exception (tenant_id, business_date, source_module, category, is_critical, description)
+       VALUES ('00000000-0000-0000-0000-00000000000a','2026-12-01','D12','FILE_MISSING',true,'late find')$q$, '23514', 'DAY_CLOSED');
 END $$;
 
 -- =====================================================================
@@ -709,6 +736,19 @@ BEGIN
     $q$INSERT INTO documents.disposal_record (tenant_id, document_id, last_version_no, class_code, class_version_no, retention_end, approval_request_id)
        VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000004003',1,'LONG',1,now(),'d4000000-0000-0000-0000-0000000000a9')$q$,
     '23514', 'RETENTION_NOT_ENDED');
+  -- A later version with a shorter class does not shorten an earlier version's retention.
+  INSERT INTO documents.document (tenant_id, document_id, doc_type, version_no, object_key, sha256, classification, retention_class,
+                                  retention_class_version_no, uploaded_by) VALUES
+   ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000004004','CONTRACT_NOTE',1,'s3://doc/4a',decode(repeat('08', 32), 'hex'),
+    'INTERNAL','LONG',1,'10000000-0000-0000-0000-000000000002');
+  INSERT INTO documents.document (tenant_id, document_id, doc_type, version_no, object_key, sha256, classification, retention_class,
+                                  retention_class_version_no, uploaded_by) VALUES
+   ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000004004','CONTRACT_NOTE',1,'s3://doc/4b',decode(repeat('09', 32), 'hex'),
+    'INTERNAL','TEST_SHORT',1,'10000000-0000-0000-0000-000000000002');
+  PERFORM pg_temp.expect_fail('T4f2 every version is kept for its own class''s period (a shorter class on v2 does not free v1)',
+    $q$INSERT INTO documents.disposal_record (tenant_id, document_id, last_version_no, class_code, class_version_no, retention_end, approval_request_id)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000004004',2,'TEST_SHORT',1,now(),'d4000000-0000-0000-0000-0000000000a9')$q$,
+    '23514', 'RETENTION_NOT_ENDED');
   INSERT INTO documents.legal_hold (tenant_id, hold_id, document_id, matter_ref, reason)
   VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000004101','d4000000-0000-0000-0000-000000004001','SEBI-INQ-1','inquiry');
   PERFORM pg_temp.expect_fail('T4g no disposal under an active legal hold',
@@ -748,6 +788,9 @@ BEGIN
        VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000000201','[2026-06-01,)','INDIVIDUAL','\x09','RESIDENT_INDIVIDUAL',
                'RESIDENT','VALIDATED','AMC_OS_MANUAL','d4000000-0000-0000-0000-0000000000ab')$q$, '23514',
     'new row for relation "investor_version" violates check constraint "investor_version_loaded_ck"');
+  PERFORM pg_temp.expect_fail('T5a2 a person cannot open an investor load run (only the RTA adapter''s service identity loads, D-53)',
+    $q$INSERT INTO investor.load_run (tenant_id, message_session_ref, adapter_name, adapter_version, canonical_family, business_date)
+       VALUES ('00000000-0000-0000-0000-00000000000a','typed-by-hand','cams_feed','1.0.0','INVESTOR_MASTER','2026-12-01')$q$, '42501', 'NOT_A_LOADER');
   PERFORM pg_temp.expect_fail('T5b a person cannot change a mirrored folio by citing an open load run (only its loader may)',
     $q$UPDATE investor.folio SET status = 'FROZEN' WHERE folio_id = 'd4000000-0000-0000-0000-000000000301'$q$, '42501', 'NOT_THE_LOADER');
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
@@ -915,6 +958,12 @@ BEGIN
   PERFORM pg_temp.ok('T5aa a person closes the complaint with root cause and SEBI closure; closed_by is the acting user');
   PERFORM pg_temp.expect_fail('T5ab a closed complaint does not change; it is reopened first',
     $q$UPDATE investor.complaint SET resolution_note = 'edited' WHERE complaint_id = 'd4000000-0000-0000-0000-000000005401'$q$, '42501', 'IMMUTABLE_RECORD');
+  UPDATE investor.complaint SET state = 'REOPENED' WHERE complaint_id = 'd4000000-0000-0000-0000-000000005401';
+  IF EXISTS (SELECT 1 FROM investor.complaint WHERE complaint_id = 'd4000000-0000-0000-0000-000000005401'
+                AND (resolution_note IS NOT NULL OR reply_approval_request_id IS NOT NULL OR closed_by IS NOT NULL)) THEN
+    RAISE EXCEPTION 'T5ab2 FAIL: a reopened complaint kept its old resolution';
+  END IF;
+  PERFORM pg_temp.ok('T5ab2 a reopened complaint needs a new resolution and reply approval');
 END $$;
 
 DO $$
@@ -930,6 +979,12 @@ BEGIN
     $q$UPDATE investor.communication SET state = 'HANDED_OVER' WHERE communication_id = 'd4000000-0000-0000-0000-000000005501'$q$, '23514', 'NO_CONSENT');
   INSERT INTO investor.consent (tenant_id, consent_id, investor_id, purpose_code)
   VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000005601','d4000000-0000-0000-0000-000000000201','MARKETING');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
+  PERFORM pg_temp.expect_fail('T5ad2 a service identity records a consent only from a feed it is loading',
+    $q$INSERT INTO investor.consent_version (tenant_id, consent_id, valid_period, status, captured_via, notice_version, evidence_ref, source_system)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000005601','[2026-01-01,)','GRANTED','WEB','N-1','x','AMC_OS_WEB')$q$,
+    '42501', 'NOT_A_PERSON');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000004');
   INSERT INTO investor.consent_version (tenant_id, consent_id, valid_period, status, captured_via, notice_version, evidence_ref, source_system)
   VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000005601','[2026-01-01,)','WITHDRAWN','WEB','N-1','web-log-1','AMC_OS_WEB');
   PERFORM pg_temp.expect_fail('T5ae a withdrawn consent does not count',
@@ -968,6 +1023,18 @@ BEGIN
   INSERT INTO investor.unit_lot (tenant_id, lot_id, folio_id, plan_id, txn_date, txn_id, lot_date, units, cost_amount, engine_version)
   VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000005801','d4000000-0000-0000-0000-000000000301',
           '31000000-0000-0000-0000-000000000001','2026-12-01','d4000000-0000-0000-0000-000000005002','2026-12-01',99.7456,9999.5,'FE-07@0.1.0');
+  INSERT INTO investor.folio (tenant_id, folio_id, folio_number, primary_investor_id, holding_mode, load_run_id, source_system, source_record_ref)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000000302','F-1002','d4000000-0000-0000-0000-000000000201','SINGLE',
+          'd4000000-0000-0000-0000-000000000101','CAMS','FOL-2');
+  INSERT INTO investor.investor_txn (tenant_id, txn_date, txn_id, rta_txn_ref, folio_id, plan_id, txn_type, received_at, units, rta_code, feed_kind,
+                                     rta_record_ref, content_hash, txn_type_raw, rta_status_raw, load_run_id, source_system, source_record_ref)
+  VALUES ('00000000-0000-0000-0000-00000000000a','2026-12-01','d4000000-0000-0000-0000-000000005004','T-3','d4000000-0000-0000-0000-000000000302',
+          '31000000-0000-0000-0000-000000000001','REDEMPTION',now(),-10,'CAMS','FINAL','2026-12-02',decode(repeat('35', 32), 'hex'),'R','OK',
+          'd4000000-0000-0000-0000-000000000101','CAMS','r4');
+  PERFORM pg_temp.expect_fail('T5ai2 a lot is used only by a transaction of its own folio and plan',
+    $q$INSERT INTO investor.unit_lot_use (tenant_id, lot_id, txn_date, txn_id, units_used, engine_version) VALUES
+       ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000005801','2026-12-01','d4000000-0000-0000-0000-000000005004',1,'FE-07@0.1.0')$q$,
+    '23514', 'WRONG_LOT');
   PERFORM pg_temp.expect_fail('T5ai a lot is never used for more units than it holds (checked at commit)',
     $q$INSERT INTO investor.unit_lot_use (tenant_id, lot_id, txn_date, txn_id, units_used, engine_version) VALUES
        ('00000000-0000-0000-0000-00000000000a','d4000000-0000-0000-0000-000000005801','2026-12-01','d4000000-0000-0000-0000-000000005003',60,'FE-07@0.1.0'),

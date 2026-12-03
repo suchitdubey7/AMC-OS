@@ -6,7 +6,7 @@
 --
 -- What this file builds (DA-001 v0.8, Draft):
 --   00  helpers: copies of the session-local helpers of DDL-002 / DDL-003 that this part uses, and
---       one new shared trigger (platform.tg_fixed_except)
+--       two new shared triggers (platform.tg_fixed_except, platform.tg_human_moves)
 --   01  workflow    (DA-001 §4.17) without workflow.actor_ref (DM-20, ADR-0020)
 --   02  trading     addition for Step 16d: the OMS copy of an order's approval and the gate that
 --                   ties PENDING_APPROVAL -> APPROVED / REJECTED to it (review STEP-16bc round 2,
@@ -354,8 +354,8 @@ CREATE TRIGGER vr_x_checker BEFORE INSERT OR UPDATE ON workflow.approval_chain
 --   * the maker is the acting user (a typed-in value is ignored, AGENTS.md §2.1 / SOD-01 depend on it);
 --   * what is being approved (object, version, action, number of approvers, chain, reason, maker,
 --     expiry) never changes; a changed request is a new request;
---   * APPROVED needs at least required_approvals APPROVE decisions and no REJECT; REJECTED needs a
---     REJECT decision; WITHDRAWN only by the maker; EXPIRED only after expires_at;
+--   * APPROVED needs at least required_approvals APPROVE decisions and no REJECT, and is refused
+--     after expires_at (as are new decisions); REJECTED needs a REJECT decision; WITHDRAWN only by the maker; EXPIRED only after expires_at;
 --   * decided_at is set by the database when the request leaves PENDING;
 --   * a request that names a chain takes the chain's object type, action and number of approvers,
 --     and the chain version must be APPROVED when the request is created;
@@ -422,7 +422,9 @@ BEGIN
   SELECT count(*) FILTER (WHERE decision = 'APPROVE'), count(*) FILTER (WHERE decision = 'REJECT')
     INTO n_appr, n_rej
     FROM workflow.approval_decision WHERE tenant_id = NEW.tenant_id AND request_id = NEW.request_id;
-  IF NEW.status = 'APPROVED' AND (n_appr < NEW.required_approvals OR n_rej > 0) THEN
+  IF NEW.status = 'APPROVED' AND NEW.expires_at <= clock_timestamp() THEN
+    RAISE EXCEPTION 'REQUEST_EXPIRED: request % expired at %', NEW.request_id, NEW.expires_at USING ERRCODE = '23514';
+  ELSIF NEW.status = 'APPROVED' AND (n_appr < NEW.required_approvals OR n_rej > 0) THEN
     RAISE EXCEPTION 'APPROVALS_MISSING: request % has % of % approvals and % rejection(s)', NEW.request_id, n_appr,
       NEW.required_approvals, n_rej USING ERRCODE = '23514';
   ELSIF NEW.status = 'REJECTED' AND n_rej = 0 THEN
@@ -456,11 +458,14 @@ CREATE TRIGGER approval_b_request_pending BEFORE INSERT ON workflow.approval_dec
                                                                'tenant_id', 'request_id');
 CREATE OR REPLACE FUNCTION workflow.tg_check_sod() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE v_maker uuid;
+DECLARE v_maker uuid; v_expires timestamptz;
 BEGIN
   NEW.decided_at := clock_timestamp();
-  SELECT maker_user_id INTO v_maker FROM workflow.approval_request
+  SELECT maker_user_id, expires_at INTO v_maker, v_expires FROM workflow.approval_request
    WHERE tenant_id = NEW.tenant_id AND request_id = NEW.request_id;
+  IF v_expires <= NEW.decided_at THEN
+    RAISE EXCEPTION 'REQUEST_EXPIRED: request % expired at %', NEW.request_id, v_expires USING ERRCODE = '23514';
+  END IF;
   IF v_maker = NEW.approver_user_id OR v_maker = NEW.on_behalf_of_user_id THEN
     RAISE EXCEPTION 'SOD_VIOLATION: maker cannot approve own request' USING ERRCODE = '42501';
   END IF;
@@ -656,6 +661,9 @@ CREATE TRIGGER approval_ref_a_actor BEFORE INSERT ON trading.approval_ref
 CREATE OR REPLACE FUNCTION trading.tg_approval_ref_rules() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF NEW.basis = 'WITHIN_AUTHORITY' THEN
+    NEW.decided_at := clock_timestamp();     -- the owner's own decision: its time is set by the database
+  END IF;
   IF NEW.basis = 'WITHIN_AUTHORITY' AND NOT EXISTS (
        SELECT 1 FROM trading.order o
         WHERE o.tenant_id = NEW.tenant_id AND o.order_id = NEW.order_id AND o.owner_user_id = NEW.recorded_by) THEN
@@ -680,6 +688,13 @@ BEGIN
           AND a.decision = NEW.state) THEN
     RAISE EXCEPTION 'NO_ORDER_APPROVAL: order % version % has no % approval record (CAP-D05-003)', NEW.order_id,
       NEW.order_version, NEW.state USING ERRCODE = '23514';
+  END IF;
+  -- A rejection is a decision too: never by a service identity or with no acting user (AGENTS.md §2.1;
+  -- trading.tg_order_owner already refuses them for APPROVED).
+  IF OLD.state = 'PENDING_APPROVAL' AND NEW.state = 'REJECTED' AND NOT EXISTS (
+       SELECT 1 FROM identity.app_user u WHERE u.tenant_id = NEW.tenant_id AND u.user_id = platform.current_user_id()
+                                           AND u.status = 'ACTIVE' AND NOT u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: only a person rejects order % (AGENTS.md §2.1)', NEW.order_id USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
 END $$;
@@ -730,7 +745,7 @@ SELECT pg_temp.make_bitemporal('operations.connection_version', ARRAY['tenant_id
 -- parse_status is a state machine with LOADED added (§3.3):
 --   (NEW) -> RECEIVED -> PARSED -> LOADED; RECEIVED -> QUARANTINED | DUPLICATE; PARSED -> QUARANTINED
 --   [ASSUMPTION — owner Q99: a quarantined file is not re-parsed; a corrected file is a new file].
--- LOADED needs every load run that names the file to be finished and at least one of them.
+-- LOADED needs every load registered for the file (operations.file_load) finished and at least one.
 ALTER TABLE operations.inbound_file
   ADD COLUMN connection_id   uuid,                 -- ID reference to operations.connection (M4); DA-001 §4.16 "C"
   ADD COLUMN record_count    integer CHECK (record_count >= 0),
@@ -753,17 +768,61 @@ INSERT INTO operations.inbound_file_transition (from_state, to_state, cause) VAL
   ('RECEIVED','DUPLICATE','STATE_CHANGE'),
   ('PARSED','QUARANTINED','STATE_CHANGE'),
   ('PARSED','LOADED','STATE_CHANGE');
+-- Which modules are loading a file (review STEP-16d round 1, finding 2).  Every module that loads
+-- rows from an inbound file (DA-001 §3.3: master, product, execution, settlement, compliance,
+-- accounting, valuation, nav, operations, investor, ...) registers its load here through the
+-- Operations module's interface when it starts and records the end when its own load run finishes,
+-- so the file register never reads another module's load_run table (EA-003 B2).  A load is
+-- registered only while the file is PARSED (the file row is read FOR SHARE, so the move to LOADED
+-- waits for it); module and load run never change; STARTED -> FINISHED | FAILED.  Whether the
+-- module's own load run really finished is the module's record; a difference is found by
+-- reconciliation, not by this table [DES].
+CREATE TABLE operations.file_load (
+  tenant_id        uuid NOT NULL,
+  file_id          uuid NOT NULL,
+  module_code      text NOT NULL CHECK (module_code ~ '^D[0-9]{2}$'),
+  load_run_ref     uuid NOT NULL,                -- ID reference to <module schema>.load_run (M4)
+  state            text NOT NULL DEFAULT 'STARTED',
+  registered_by    uuid,
+  registered_at    timestamptz NOT NULL DEFAULT clock_timestamp(),
+  finished_at      timestamptz,
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  row_version      integer NOT NULL DEFAULT 1,
+  PRIMARY KEY (tenant_id, file_id, module_code, load_run_ref),
+  FOREIGN KEY (tenant_id, file_id) REFERENCES operations.inbound_file (tenant_id, file_id),
+  CHECK ((state = 'STARTED') = (finished_at IS NULL))
+);
+CREATE TRIGGER file_load_version BEFORE UPDATE ON operations.file_load FOR EACH ROW EXECUTE FUNCTION platform.tg_bump_version();
+CREATE TRIGGER file_load_a_actor BEFORE INSERT OR UPDATE ON operations.file_load
+  FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('registered_by');
+CREATE TRIGGER file_load_b_fixed BEFORE UPDATE OR DELETE ON operations.file_load
+  FOR EACH ROW EXECUTE FUNCTION platform.tg_fixed_except('state', 'finished_at');
+CREATE TRIGGER file_load_c_parsed BEFORE INSERT ON operations.file_load
+  FOR EACH ROW EXECUTE FUNCTION platform.tg_parent_state_guard('operations.inbound_file', 'parse_status', 'PARSED', 'tenant_id', 'file_id');
+SELECT pg_temp.make_state_machine('operations', 'file_load', 'state', ARRAY['file_id','module_code','load_run_ref'], ARRAY['uuid','text','uuid']);
+INSERT INTO operations.file_load_transition (from_state, to_state, cause) VALUES
+  ('(NEW)','STARTED','CREATE'),
+  ('STARTED','FINISHED','STATE_CHANGE'),
+  ('STARTED','FAILED','STATE_CHANGE');
+CREATE OR REPLACE FUNCTION operations.tg_file_load_finished() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.state <> OLD.state THEN NEW.finished_at := clock_timestamp(); ELSE NEW.finished_at := OLD.finished_at; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER file_load_d_finished BEFORE UPDATE ON operations.file_load
+  FOR EACH ROW EXECUTE FUNCTION operations.tg_file_load_finished();
+
+-- LOADED needs at least one registered load of the file and none still STARTED (§3.3).
 CREATE OR REPLACE FUNCTION operations.tg_inbound_file_loaded() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE v_open int; v_done int;
 BEGIN
   IF NEW.parse_status = 'LOADED' AND OLD.parse_status <> 'LOADED' THEN
-    -- Every module's load runs that name this file (§3.3): none still RUNNING, at least one finished.
-    SELECT count(*) FILTER (WHERE status = 'RUNNING'), count(*) FILTER (WHERE status <> 'RUNNING') INTO v_open, v_done
-      FROM (SELECT status FROM operations.load_run WHERE tenant_id = NEW.tenant_id AND inbound_file_id = NEW.file_id
-            UNION ALL SELECT status FROM investor.load_run WHERE tenant_id = NEW.tenant_id AND inbound_file_id = NEW.file_id) r;
+    SELECT count(*) FILTER (WHERE state = 'STARTED'), count(*) FILTER (WHERE state <> 'STARTED') INTO v_open, v_done
+      FROM operations.file_load WHERE tenant_id = NEW.tenant_id AND file_id = NEW.file_id;
     IF v_open > 0 OR v_done = 0 THEN
-      RAISE EXCEPTION 'LOAD_NOT_FINISHED: file % has % running and % finished load run(s)', NEW.file_id, v_open, v_done
+      RAISE EXCEPTION 'LOAD_NOT_FINISHED: file % has % running and % finished load(s)', NEW.file_id, v_open, v_done
         USING ERRCODE = '23514';
     END IF;
   END IF;
@@ -1176,6 +1235,26 @@ INSERT INTO operations.exception_transition (from_state, to_state, cause) VALUES
   ('ASSIGNED','RESOLVED','STATE_CHANGE'),
   ('OPEN','CARRIED_FORWARD','STATE_CHANGE'),
   ('ASSIGNED','CARRIED_FORWARD','STATE_CHANGE');
+-- A critical exception and the day close of its date take the same per-date lock, so neither slips
+-- past the other; a critical exception for a day already closed is refused - it is raised on the
+-- current business date instead (review STEP-16d round 1, finding 8) [DES].  Whether an item is
+-- critical is set by the application from the tenant's critical categories (BRL-D12-007); the
+-- database only keeps it from being lowered.
+CREATE OR REPLACE FUNCTION operations.tg_exception_day_open() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.is_critical THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || '|day|' || NEW.business_date::text, 0));
+    IF EXISTS (SELECT 1 FROM operations.day_close WHERE tenant_id = NEW.tenant_id AND business_date = NEW.business_date
+                                                    AND state = 'CLOSED') THEN
+      RAISE EXCEPTION 'DAY_CLOSED: % is closed; raise the critical exception on the current business date', NEW.business_date
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER exception_e_day_open BEFORE INSERT ON operations.exception
+  FOR EACH ROW EXECUTE FUNCTION operations.tg_exception_day_open();
 CREATE OR REPLACE FUNCTION operations.tg_exception_closed() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -1324,7 +1403,9 @@ LANGUAGE plpgsql AS $$
 DECLARE v_missing int; v_crit_carried int; v_crit_open int;
 BEGIN
   IF NEW.state = 'CLOSED' AND OLD.state <> 'CLOSED' THEN
-    -- Lock the items and the day's exceptions so nothing changes under the check.
+    -- Lock the items and the day's exceptions so nothing changes under the check; the per-date lock
+    -- keeps a new critical exception of this date from being raised meanwhile.
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || '|day|' || NEW.business_date::text, 0));
     PERFORM 1 FROM operations.day_close_item WHERE tenant_id = NEW.tenant_id AND business_date = NEW.business_date FOR UPDATE;
     PERFORM 1 FROM operations.exception WHERE tenant_id = NEW.tenant_id AND business_date <= NEW.business_date
                                           AND is_critical AND state IN ('OPEN','ASSIGNED') FOR SHARE;
@@ -1501,8 +1582,8 @@ INSERT INTO documents.legal_hold_transition (from_state, to_state, cause) VALUES
 
 -- Proof that a document was disposed of at the end of retention (IO; M17).  One record per
 -- document (all its versions go together).  Refused while a legal hold on the document or its
--- linked object is ACTIVE, before the retention period of the latest version's class has run from
--- that version's upload date, or when the class has no period.  The acting user records it, with
+-- linked object is ACTIVE, before the retention period of every version's class has run from that
+-- version's upload, or when any version's class has no period.  The acting user records it, with
 -- the disposal approval.  Removing the object from storage is the Documents module's job.
 CREATE TABLE documents.disposal_record (
   tenant_id        uuid NOT NULL REFERENCES platform.tenant,
@@ -1525,7 +1606,7 @@ CREATE TRIGGER disposal_record_a_actor BEFORE INSERT ON documents.disposal_recor
   FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('disposed_by');
 CREATE OR REPLACE FUNCTION documents.tg_disposal_rules() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE v_doc documents.document%ROWTYPE; v_period interval;
+DECLARE v_doc documents.document%ROWTYPE;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || NEW.document_id::text, 0));
   SELECT * INTO v_doc FROM documents.document WHERE tenant_id = NEW.tenant_id AND document_id = NEW.document_id
@@ -1533,17 +1614,22 @@ BEGIN
   IF v_doc.document_id IS NULL THEN
     RAISE EXCEPTION 'UNKNOWN_DOCUMENT: %', NEW.document_id USING ERRCODE = '23503';
   END IF;
-  SELECT retention_period INTO v_period FROM documents.retention_class
-   WHERE tenant_id = NEW.tenant_id AND class_code = v_doc.retention_class AND version_no = v_doc.retention_class_version_no;
   -- The record is what the database found, not what the caller typed.
   NEW.last_version_no := v_doc.version_no;
   NEW.class_code := v_doc.retention_class; NEW.class_version_no := v_doc.retention_class_version_no;
   NEW.disposed_at := clock_timestamp();
-  IF v_period IS NULL THEN
-    RAISE EXCEPTION 'NO_RETENTION_PERIOD: class %/% has no retention period [VAL REG-001]', NEW.class_code, NEW.class_version_no
+  -- Every version is kept for its own class's period from its own upload, so a later version with a
+  -- shorter class never shortens the retention of an earlier one (review STEP-16d round 1, finding 3).
+  IF EXISTS (SELECT 1 FROM documents.document d JOIN documents.retention_class c
+                 ON c.tenant_id = d.tenant_id AND c.class_code = d.retention_class AND c.version_no = d.retention_class_version_no
+              WHERE d.tenant_id = NEW.tenant_id AND d.document_id = NEW.document_id AND c.retention_period IS NULL) THEN
+    RAISE EXCEPTION 'NO_RETENTION_PERIOD: a version of document % has a class with no retention period [VAL REG-001]', NEW.document_id
       USING ERRCODE = '23514';
   END IF;
-  NEW.retention_end := v_doc.uploaded_at + v_period;
+  SELECT max(d.uploaded_at + c.retention_period) INTO NEW.retention_end
+    FROM documents.document d JOIN documents.retention_class c
+      ON c.tenant_id = d.tenant_id AND c.class_code = d.retention_class AND c.version_no = d.retention_class_version_no
+   WHERE d.tenant_id = NEW.tenant_id AND d.document_id = NEW.document_id;
   IF NEW.retention_end > NEW.disposed_at THEN
     RAISE EXCEPTION 'RETENTION_NOT_ENDED: document % is kept until %', NEW.document_id, NEW.retention_end USING ERRCODE = '23514';
   END IF;
@@ -1586,11 +1672,27 @@ CREATE TRIGGER legal_hold_d_lock BEFORE INSERT ON documents.legal_hold
 -- run of the investor module.  Personal data is encrypted by the application (bytea columns,
 -- AES-256-GCM with the tenant key, DDL-000) and the tables are classified RESTRICTED_PII.
 SELECT pg_temp.make_load_run('investor');
--- The identity that runs a load (the RTA adapter's worker) is recorded; only it writes or changes
--- mirrored rows under that run, so a person cannot slip a change in by citing an open run.
+-- The identity that runs a load is recorded (loaded_by, the acting user) and must be an active
+-- service identity - the RTA adapter's worker - never a person: a person cannot open a "load" and
+-- type mirrored data in (D-53; review STEP-16d round 1, finding 1).  Only that identity writes or
+-- changes mirrored rows under the run.  WHICH service identity may run RTA loads (one per RTA
+-- connection) is enforced by the per-module database roles of ADR-0020 and by the application
+-- until then; the database cannot yet tell one service identity from another [DES].
 ALTER TABLE investor.load_run ADD COLUMN loaded_by uuid;
 CREATE TRIGGER load_run_a_actor BEFORE INSERT OR UPDATE ON investor.load_run
   FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('loaded_by');
+CREATE OR REPLACE FUNCTION investor.tg_load_run_loader() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM identity.app_user u WHERE u.tenant_id = NEW.tenant_id AND u.user_id = NEW.loaded_by
+                                                    AND u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_A_LOADER: an RTA mirror load is run by the adapter''s service identity, never by a person (D-53)'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER load_run_b_loader BEFORE INSERT ON investor.load_run
+  FOR EACH ROW EXECUTE FUNCTION investor.tg_load_run_loader();
 ALTER TABLE investor.load_run ALTER COLUMN loaded_by SET NOT NULL;
 
 -- A load run cited by a mirrored row (or a status move) must be RUNNING and run by the acting user.
@@ -2139,6 +2241,20 @@ CREATE TABLE investor.unit_lot_use (
   FOREIGN KEY (tenant_id, txn_date, txn_id) REFERENCES investor.investor_txn (tenant_id, txn_date, txn_id)
 );
 SELECT pg_temp.make_insert_only('investor.unit_lot_use');
+-- A lot is used only by a transaction of its own folio and plan (review STEP-16d round 1, finding 10).
+CREATE OR REPLACE FUNCTION investor.tg_unit_lot_use_owner() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM investor.unit_lot l JOIN investor.investor_txn t
+                     ON t.tenant_id = l.tenant_id AND t.txn_date = NEW.txn_date AND t.txn_id = NEW.txn_id
+                  WHERE l.tenant_id = NEW.tenant_id AND l.lot_id = NEW.lot_id
+                    AND t.folio_id = l.folio_id AND t.plan_id = l.plan_id) THEN
+    RAISE EXCEPTION 'WRONG_LOT: lot % is not of the folio and plan of transaction %', NEW.lot_id, NEW.txn_id USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER unit_lot_use_owner BEFORE INSERT ON investor.unit_lot_use
+  FOR EACH ROW EXECUTE FUNCTION investor.tg_unit_lot_use_owner();
 CREATE OR REPLACE FUNCTION investor.tg_unit_lot_use() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE v_units numeric; v_used numeric;
@@ -2584,8 +2700,10 @@ BEGIN
     RAISE EXCEPTION 'IMMUTABLE_RECORD: complaint % is closed; reopen it first', OLD.complaint_id USING ERRCODE = '42501';
   END IF;
   IF NEW.state = 'REOPENED' AND OLD.state <> 'REOPENED' THEN
-    -- A reopened complaint needs a new resolution and approval; the previous ones stay in the history.
-    NEW.closed_by := NULL; NEW.closed_at := NULL;
+    -- A reopened complaint needs a new resolution and approval; the previous ones stay in the history
+    -- (complaint_history records the moves; the old note is in the audit trail, B8).
+    NEW.closed_by := NULL; NEW.closed_at := NULL; NEW.resolution_note := NULL; NEW.reply_approval_request_id := NULL;
+    NEW.root_cause_code := NULL;
   END IF;
   RETURN NEW;
 END $$;
@@ -2681,12 +2799,45 @@ CREATE TABLE investor.consent_version (
   notice_version   text NOT NULL,
   evidence_ref     text NOT NULL,
   source_system    text NOT NULL,
+  load_run_id      uuid,
+  recorded_by      uuid,
   PRIMARY KEY (tenant_id, consent_id, valid_period, recorded_at),
   FOREIGN KEY (tenant_id, consent_id) REFERENCES investor.consent (tenant_id, consent_id),
+  FOREIGN KEY (tenant_id, load_run_id) REFERENCES investor.load_run (tenant_id, load_run_id),
   EXCLUDE USING gist (tenant_id WITH =, consent_id WITH =, valid_period WITH &&)
     WHERE (superseded_at IS NULL) DEFERRABLE INITIALLY DEFERRED
 );
 SELECT pg_temp.make_bitemporal('investor.consent_version', ARRAY['tenant_id','consent_id']);
+-- Who recorded a consent (review STEP-16d round 1, finding 9): the acting user.  A person records
+-- one captured by the AMC (with its evidence); a service identity only inside a RUNNING investor
+-- load run that it runs (a consent captured by the RTA or a platform and loaded from its feed).
+-- Continuation rows written by the bi-temporal triggers keep the row they continue (BT-5).
+-- Named after bt_stamp, so it sees the stamped row.
+CREATE OR REPLACE FUNCTION investor.tg_consent_recorder() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE v_service boolean;
+BEGIN
+  IF platform.bt_is_continuation(TG_RELID, to_jsonb(NEW)) THEN RETURN NEW; END IF;
+  NEW.recorded_by := platform.current_user_id();
+  SELECT u.is_service_identity INTO v_service FROM identity.app_user u
+   WHERE u.tenant_id = NEW.tenant_id AND u.user_id = NEW.recorded_by AND u.status = 'ACTIVE';
+  IF v_service IS NULL THEN
+    RAISE EXCEPTION 'NO_ACTOR: a consent is recorded by an active user of the tenant' USING ERRCODE = '42501';
+  END IF;
+  IF v_service THEN
+    IF NEW.load_run_id IS NULL THEN
+      RAISE EXCEPTION 'NOT_A_PERSON: a service identity records a consent only from a feed it is loading (BRL-D13-004)'
+        USING ERRCODE = '42501';
+    END IF;
+    PERFORM investor.check_load_run(NEW.tenant_id, NEW.load_run_id);
+  ELSIF NEW.load_run_id IS NOT NULL THEN
+    RAISE EXCEPTION 'NOT_THE_LOADER: a person does not record a consent under a load run' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER consent_recorder BEFORE INSERT ON investor.consent_version
+  FOR EACH ROW EXECUTE FUNCTION investor.tg_consent_recorder();
+ALTER TABLE investor.consent_version ALTER COLUMN recorded_by SET NOT NULL;
 
 -- Messages to investors (SM; FR-D13-017, owner decision D-55): AMC OS prepares, consent-checks and
 -- tracks; the RTA or the AMC's own provider sends.
@@ -2936,8 +3087,10 @@ CREATE TRIGGER external_identifier_check BEFORE INSERT ON investor.external_iden
 -- ---------------------------------------------------------------------
 -- Same pattern as analytics.order_compliance_mismatch (DDL-003 §07, owner question Q97): the OMS
 -- gates orders on its own copy (trading.approval_ref); this view lists every copy that does not
--- match the Workflow module's request, or whose configuration version is unknown or was never
--- approved.  security_invoker: the reader's row-level security applies.
+-- match the Workflow module's request, or whose configuration version is unknown, was never
+-- approved or was not the version in force on the decision date (D-77).  Whether that version's
+-- approval matrix (BRL-D05-008) put the order within the owner's authority is not checked here:
+-- the matrix's setting key is not yet defined (EA-008 catalogue) [DES — owner Q100].  security_invoker: the reader's row-level security applies.
 CREATE VIEW analytics.order_approval_mismatch WITH (security_invoker = true) AS
 SELECT a.tenant_id, a.order_id, a.order_version, a.approval_ref_id, 'REQUEST_NOT_FOUND'::text AS issue,
        a.decision AS oms_decision, NULL::text AS workflow_status
@@ -2956,12 +3109,16 @@ SELECT a.tenant_id, a.order_id, a.order_version, a.approval_ref_id,
         OR r.status IS DISTINCT FROM a.decision)
 UNION ALL
 SELECT a.tenant_id, a.order_id, a.order_version, a.approval_ref_id,
-       CASE WHEN c.config_version_id IS NULL THEN 'CONFIG_VERSION_NOT_FOUND' ELSE 'CONFIG_VERSION_NOT_APPROVED' END,
+       CASE WHEN c.config_version_id IS NULL THEN 'CONFIG_VERSION_NOT_FOUND'
+            WHEN c.status NOT IN ('APPROVED','EFFECTIVE','SUPERSEDED') THEN 'CONFIG_VERSION_NOT_APPROVED'
+            ELSE 'CONFIG_VERSION_NOT_IN_FORCE' END,
        a.decision, c.status
   FROM trading.approval_ref a
   LEFT JOIN platform.config_version c ON c.tenant_id = a.tenant_id AND c.config_version_id = a.config_version_id
  WHERE a.basis = 'WITHIN_AUTHORITY'
-   AND (c.config_version_id IS NULL OR c.status NOT IN ('APPROVED','EFFECTIVE','SUPERSEDED'));
+   AND (c.config_version_id IS NULL OR c.status NOT IN ('APPROVED','EFFECTIVE','SUPERSEDED')
+        -- D-77: the version in force on the decision's India business date
+        OR c.config_version_id IS DISTINCT FROM platform.config_version_in_force(a.tenant_id, (a.decided_at AT TIME ZONE 'Asia/Kolkata')::date));
 COMMENT ON VIEW analytics.order_approval_mismatch IS
   'OMS copies of order approvals that do not match the Workflow module''s requests or an approved configuration version (DA-001 §11, EA-003 B2). Empty when all match.';
 
