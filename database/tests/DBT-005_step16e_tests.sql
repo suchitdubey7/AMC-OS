@@ -441,9 +441,9 @@ BEGIN
                '31000000-0000-0000-0000-000000000001','INCENTIVE',100,100,'d5000000-0000-0000-0000-000000000e01',1,'d5000000-0000-0000-0000-00000000aa01')$q$,
     '23505', 'duplicate key value violates unique constraint "commission_line_incentive_ux"');
   PERFORM pg_temp.expect_fail('T2g a claw-back adjusts a line of an earlier PAID run only',
-    $q$INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, gross_commission, net_payable, adjusts_line_id, reason)
+    $q$INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, gross_commission, clawback, net_payable, adjusts_line_id, reason)
        VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002001','d5000000-0000-0000-0000-000000000d01',
-               '31000000-0000-0000-0000-000000000001','CLAWBACK',-10,-10,'d5000000-0000-0000-0000-000000002101','retention not met')$q$,
+               '31000000-0000-0000-0000-000000000001','CLAWBACK',0,10,-10,'d5000000-0000-0000-0000-000000002101','retention not met')$q$,
     '23514', 'BAD_ADJUSTMENT');
   PERFORM pg_temp.expect_fail('T2h CALCULATED needs the engine version and input manifest (M13)',
     $q$UPDATE distribution.commission_run SET status = 'CALCULATED' WHERE run_id = 'd5000000-0000-0000-0000-000000002001'$q$, '23514', 'new row for relation "commission_run" violates check constraint "commission_run_inputs_ck"');
@@ -614,6 +614,19 @@ BEGIN
   INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, gross_commission, clawback, net_payable, adjusts_line_id, reason)
   VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d01',
           '31000000-0000-0000-0000-000000000001','CLAWBACK',0,1200,-1200,'d5000000-0000-0000-0000-000000002301','SIP stopped early');
+  -- 7,30,00,000 x 0.40 / 100 / 365 = 800.0000; then the 0.40 rate is corrected to 0.45.
+  PERFORM pg_temp.expect_fail('T2af2 a run is not calculated on a rate version corrected after its line was written (BRL-D14-005)',
+    $q$INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RC','31000000-0000-0000-0000-000000000001','C',0.40,'[2026-01-01,)','d5000000-0000-0000-0000-0000000000a7','go-live');
+       INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, aum_days, trail_pct_pa, gross_commission, net_payable,
+              structure_code, distributor_category, rate_valid_period, rate_recorded_at)
+       SELECT '00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d02',
+              '31000000-0000-0000-0000-000000000001','TRAIL',73000000,0.40,800.0000,800.0000,'RC','C',valid_period,recorded_at
+         FROM distribution.commission_rate WHERE structure_code = 'RC';
+       INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RC','31000000-0000-0000-0000-000000000001','C',0.45,'[2026-01-01,)','d5000000-0000-0000-0000-0000000000a8','correction');
+       UPDATE distribution.commission_run SET status = 'CALCULATED', engine_version = 'FE-09@0.1.0', input_manifest = '{}'
+        WHERE run_id = 'd5000000-0000-0000-0000-000000002004'$q$, '23514', 'RATE_CORRECTED');
   PERFORM pg_temp.ok('T2af a claw-back of 1,200 in December (net 0 - 1,200 = -1,200) points at the November (PAID) line it recovers (FR-D14-024)');
   PERFORM pg_temp.expect_fail('T2ag a carried-forward balance is negative (never paid as a negative)',
     $q$INSERT INTO distribution.carry_forward_balance (tenant_id, run_id, distributor_id, period_month, amount)
@@ -701,6 +714,61 @@ BEGIN
   PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000009');
   PERFORM pg_temp.expect_fail('T2as an opportunity is moved by a person (BRL-D14-008)',
     $q$UPDATE distribution.opportunity SET state = 'IN_PROGRESS' WHERE opportunity_id = 'd5000000-0000-0000-0000-000000002801'$q$, '42501', 'NOT_A_PERSON');
+END $$;
+
+DO $$
+DECLARE v text;
+BEGIN
+  -- The payment-approval view, one case per issue (review STEP-16e round 2, finding 4).  Runs for
+  -- Jan-Apr 2027 (no lines needed), each approved, each with one payment file.
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
+  INSERT INTO distribution.commission_run (tenant_id, run_id, period_month, prepared_by)
+  SELECT '00000000-0000-0000-0000-00000000000a', ('d5000000-0000-0000-0000-00000000201' || g)::uuid, make_date(2027, g, 1),
+         '10000000-0000-0000-0000-000000000005' FROM generate_series(1, 4) g;
+  UPDATE distribution.commission_run SET status = 'CALCULATED', engine_version = 'FE-09@0.1.0', input_manifest = '{}'
+   WHERE period_month >= '2027-01-01';
+  -- Workflow requests (maker 0005): R1 pending; R2 approved for another object; R3 approved, wrong
+  -- action; R4 approved with one approver; R5 approved correctly with two.
+  INSERT INTO workflow.approval_request (tenant_id, request_id, object_type, object_id, action, maker_user_id, reason, required_approvals) VALUES
+   ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002901','distribution.payment_file','d5000000-0000-0000-0000-000000002911',
+    'distribution.payment_file.release','10000000-0000-0000-0000-000000000005','release Jan',2),
+   ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002902','distribution.commission_run','d5000000-0000-0000-0000-000000002012',
+    'distribution.payment_file.release','10000000-0000-0000-0000-000000000005','release Feb',2),
+   ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002903','distribution.payment_file','d5000000-0000-0000-0000-000000002913',
+    'distribution.payment_file.cancel','10000000-0000-0000-0000-000000000005','cancel Mar',2),
+   ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002904','distribution.payment_file','d5000000-0000-0000-0000-000000002914',
+    'distribution.payment_file.release','10000000-0000-0000-0000-000000000005','release Apr',1),
+   ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002905','distribution.payment_file','d5000000-0000-0000-0000-000000002915',
+    'distribution.payment_file.release','10000000-0000-0000-0000-000000000005','release Oct',2);
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000006');
+  INSERT INTO workflow.approval_decision (tenant_id, request_id, approver_user_id, decision)
+  SELECT '00000000-0000-0000-0000-00000000000a', r, '10000000-0000-0000-0000-000000000006', 'APPROVE'
+    FROM unnest(ARRAY['d5000000-0000-0000-0000-000000002902','d5000000-0000-0000-0000-000000002903','d5000000-0000-0000-0000-000000002904',
+                      'd5000000-0000-0000-0000-000000002905']::uuid[]) r;
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000007');
+  INSERT INTO workflow.approval_decision (tenant_id, request_id, approver_user_id, decision)
+  SELECT '00000000-0000-0000-0000-00000000000a', r, '10000000-0000-0000-0000-000000000007', 'APPROVE'
+    FROM unnest(ARRAY['d5000000-0000-0000-0000-000000002902','d5000000-0000-0000-0000-000000002903','d5000000-0000-0000-0000-000000002905']::uuid[]) r;
+  UPDATE workflow.approval_request SET status = 'APPROVED'
+   WHERE request_id IN ('d5000000-0000-0000-0000-000000002902','d5000000-0000-0000-0000-000000002903','d5000000-0000-0000-0000-000000002904',
+                        'd5000000-0000-0000-0000-000000002905');
+  UPDATE distribution.commission_run SET status = 'APPROVED', approval_request_id = 'd5000000-0000-0000-0000-0000000000cd'
+   WHERE period_month >= '2027-01-01';
+  INSERT INTO distribution.payment_file (tenant_id, payment_file_id, run_id, connection_id, idempotency_key, client_reference, total_amount, line_count,
+                                         approval_request_id)
+  SELECT '00000000-0000-0000-0000-00000000000a', ('d5000000-0000-0000-0000-00000000291' || g)::uuid, ('d5000000-0000-0000-0000-00000000201' || g)::uuid,
+         'd5000000-0000-0000-0000-0000000000c7', 'wf-comm|pay|2027-' || g, 'COMM-2027-' || g, 100, 1,
+         ('d5000000-0000-0000-0000-00000000290' || g)::uuid FROM generate_series(1, 4) g;
+  INSERT INTO distribution.payment_file (tenant_id, payment_file_id, run_id, connection_id, idempotency_key, client_reference, total_amount, line_count,
+                                         approval_request_id)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002915','d5000000-0000-0000-0000-000000002002',
+          'd5000000-0000-0000-0000-0000000000c7','wf-comm|pay|oct','COMM-2026-10',100,1,'d5000000-0000-0000-0000-000000002905');
+  SELECT string_agg(right(payment_file_id::text, 1) || ':' || issue, ',' ORDER BY payment_file_id) INTO v
+    FROM analytics.commission_payment_mismatch WHERE payment_file_id::text LIKE 'd5000000-0000-0000-0000-00000000291%';
+  IF v IS DISTINCT FROM '1:REQUEST_NOT_APPROVED,2:REQUEST_OF_OTHER_OBJECT,3:WRONG_ACTION,4:FEWER_THAN_TWO_APPROVERS' THEN
+    RAISE EXCEPTION 'T2at FAIL: %', v;
+  END IF;
+  PERFORM pg_temp.ok('T2at the payment-approval view lists a pending request, another object, a wrong action and a single approver; a correct two-signatory release is not listed (SOD-07)');
 END $$;
 
 -- =====================================================================
@@ -1025,6 +1093,11 @@ BEGIN
   UPDATE analytics.dq_exception SET state = 'ACCEPTED', decision_note = 'market holiday: no flows expected' WHERE exception_id = 'd5000000-0000-0000-0000-000000004101';
   UPDATE analytics.dataset_certification SET state = 'CERTIFIED', state_reason = 'blocking failure accepted' WHERE dataset_code = 'curated.daily_flows';
   PERFORM pg_temp.ok('T4l with the exception accepted by a steward, the dataset is certified for the date');
+  INSERT INTO analytics.dq_result (tenant_id, business_date, rule_code, rule_version_no, dataset_code, outcome, checked_count, failed_count)
+  VALUES ('00000000-0000-0000-0000-00000000000a','2026-12-01','FLOWS_COMPLETE',1,'curated.daily_flows','FAIL',10,3);
+  SELECT count(*) INTO n FROM analytics.dataset_certification WHERE dataset_code = 'curated.daily_flows' AND business_date = '2026-12-01' AND state = 'UNCERTIFIED';
+  IF n <> 1 THEN RAISE EXCEPTION 'T4l2 FAIL'; END IF;
+  PERFORM pg_temp.ok('T4l2 a later failure of a blocking rule withdraws the day''s certification at once (FR-D16-024)');
   SELECT count(*) INTO n FROM ONLY analytics.dq_result_2026 WHERE result_id IN ('d5000000-0000-0000-0000-000000004001','d5000000-0000-0000-0000-000000004002');
   IF n <> 2 THEN RAISE EXCEPTION 'T4m FAIL: % rows in the 2026 partition', n; END IF;
   PERFORM pg_temp.ok('T4m DQ results land in their yearly partition (DA-001 §6.1)');

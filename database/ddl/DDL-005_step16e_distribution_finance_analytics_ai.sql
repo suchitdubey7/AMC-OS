@@ -17,11 +17,12 @@
 --                     management period close (WF-040), AUM bridge, board packs
 --   03  analytics     (DA-001 §4.22) - metric definitions as approved versions (WF-042), dataset
 --                     register, catalogue, DQ rules / results / exceptions, dataset certification,
---                     access requests, pipeline runs, lineage pointers, and one reconciliation
---                     view (commission runs approved while a commission break is open)
+--                     access requests, pipeline runs, lineage pointers, and two reconciliation
+--                     views (commission runs approved while a commission break is open; payment
+--                     files whose two-signatory approval does not match Workflow)
 --   04  ai            (DA-001 §4.23) - assistant, prompt and tool versions delivered with a release
---                     (DM-15), agents, sessions, messages, tool calls (gated by agent state and the
---                     kill switch), retrieval log, proposals, feedback, evaluations, model registry,
+--                     (DM-15), agents, sessions, messages, tool calls, retrievals and proposals (all
+--                     gated by agent state, approved version and the kill switch), feedback, evaluations, model registry,
 --                     corpus, kill switch, anomalies, usage counters, inventory snapshots
 --   05  row-level security and grants for every new table
 --
@@ -931,6 +932,25 @@ BEGIN
     NEW.paid_at := clock_timestamp();
   ELSE
     NEW.paid_at := OLD.paid_at;
+  END IF;
+  -- A corrected rate forces a superseding run (BRL-D14-005): a run is calculated or approved only
+  -- while every TRAIL line still cites a current rate version.  The cited versions are read
+  -- FOR SHARE, so a correction cannot slip in at the same moment (review STEP-16e round 2, finding 1).
+  IF NEW.status IN ('CALCULATED','APPROVED') THEN
+    PERFORM 1 FROM distribution.commission_line l
+      JOIN distribution.commission_rate r ON r.tenant_id = l.tenant_id AND r.structure_code = l.structure_code AND r.plan_id = l.plan_id
+                                         AND r.distributor_category = l.distributor_category AND r.valid_period = l.rate_valid_period
+                                         AND r.recorded_at = l.rate_recorded_at
+     WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL'
+       FOR SHARE OF r;
+    IF EXISTS (SELECT 1 FROM distribution.commission_line l
+                 JOIN distribution.commission_rate r ON r.tenant_id = l.tenant_id AND r.structure_code = l.structure_code AND r.plan_id = l.plan_id
+                                                    AND r.distributor_category = l.distributor_category AND r.valid_period = l.rate_valid_period
+                                                    AND r.recorded_at = l.rate_recorded_at
+                WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL' AND r.superseded_at IS NOT NULL) THEN
+      RAISE EXCEPTION 'RATE_CORRECTED: run % has a line citing a rate version that was corrected; prepare a new run', OLD.run_id
+        USING ERRCODE = '23514';
+    END IF;
   END IF;
   IF NEW.status = 'SUPERSEDED' AND pg_trigger_depth() < 2 THEN
     RAISE EXCEPTION 'ILLEGAL_TRANSITION: run % becomes SUPERSEDED only when its superseding run is approved', OLD.run_id
@@ -2358,6 +2378,9 @@ LANGUAGE plpgsql AS $$
 DECLARE v_bad text;
 BEGIN
   NEW.changed_by := platform.current_user_id();
+  -- Same per-dataset-and-date lock as a new DQ result takes (analytics.tg_dq_result_uncertify).
+  PERFORM pg_advisory_xact_lock(hashtextextended('analytics.cert|' || NEW.tenant_id::text || '|' || NEW.dataset_code || '|'
+                                                 || NEW.business_date::text, 0));
   IF NEW.state = 'CERTIFIED' AND (TG_OP = 'INSERT' OR OLD.state <> 'CERTIFIED') THEN
     IF NOT EXISTS (SELECT 1 FROM analytics.dataset d WHERE d.tenant_id = NEW.tenant_id AND d.dataset_code = NEW.dataset_code
                       AND d.status = 'APPROVED') THEN
@@ -2383,6 +2406,23 @@ BEGIN
 END $$;
 CREATE TRIGGER dataset_certification_gate BEFORE INSERT OR UPDATE ON analytics.dataset_certification
   FOR EACH ROW EXECUTE FUNCTION analytics.tg_dataset_certification_gate();
+-- A later failing result of an APPROVED blocking rule withdraws that day's certification at once
+-- (FR-D16-024, BRL-D16-008; review STEP-16e round 2, finding 3).  Both sides take the same lock,
+-- so a certification and a new failure never pass each other.
+CREATE OR REPLACE FUNCTION analytics.tg_dq_result_uncertify() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.outcome <> 'PASS' AND EXISTS (SELECT 1 FROM analytics.dq_rule q WHERE q.tenant_id = NEW.tenant_id AND q.rule_code = NEW.rule_code
+                                          AND q.version_no = NEW.rule_version_no AND q.severity = 'BLOCKING') THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('analytics.cert|' || NEW.tenant_id::text || '|' || NEW.dataset_code || '|'
+                                                   || NEW.business_date::text, 0));
+    PERFORM set_config('app.transition_cause', 'STATE_CHANGE', true);
+    UPDATE analytics.dataset_certification SET state = 'UNCERTIFIED', state_reason = 'blocking rule ' || NEW.rule_code || ' failed'
+     WHERE tenant_id = NEW.tenant_id AND dataset_code = NEW.dataset_code AND business_date = NEW.business_date AND state = 'CERTIFIED';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER dq_result_uncertify AFTER INSERT ON analytics.dq_result FOR EACH ROW EXECUTE FUNCTION analytics.tg_dq_result_uncertify();
 
 -- Access requests and grants to datasets (SM; FR-D16-025: approved by the data owner and, for
 -- Restricted-PII data, the DPO - both are in the approval request's chain):
@@ -2498,11 +2538,13 @@ COMMENT ON VIEW analytics.commission_break_open IS
 -- Reconciliation view: commission payment files whose release approval does not match the Workflow
 -- module's request - missing, not APPROVED, for another object, or with fewer than the two
 -- approvers SOD-07 needs (FR-D14-023, BRL-D14-006; review STEP-16e round 1, finding 1).  The
--- request is expected on object distribution.payment_file / payment_file_id.  Empty when all match.
+-- request is expected on object distribution.payment_file / payment_file_id with action
+-- distribution.payment_file.release (round 2, finding 4).  Empty when all match.
 CREATE VIEW analytics.commission_payment_mismatch WITH (security_invoker = true) AS
 SELECT f.tenant_id, f.payment_file_id, f.run_id, f.approval_request_id, f.business_status,
        CASE WHEN r.request_id IS NULL THEN 'REQUEST_NOT_FOUND'
             WHEN (r.object_type, r.object_id) IS DISTINCT FROM ('distribution.payment_file', f.payment_file_id) THEN 'REQUEST_OF_OTHER_OBJECT'
+            WHEN r.action <> 'distribution.payment_file.release' THEN 'WRONG_ACTION'
             WHEN r.status <> 'APPROVED' THEN 'REQUEST_NOT_APPROVED'
             ELSE 'FEWER_THAN_TWO_APPROVERS' END AS issue,
        r.status AS workflow_status
@@ -2511,6 +2553,7 @@ SELECT f.tenant_id, f.payment_file_id, f.run_id, f.approval_request_id, f.busine
  WHERE f.business_status <> 'CANCELLED'
    AND (r.request_id IS NULL
         OR (r.object_type, r.object_id) IS DISTINCT FROM ('distribution.payment_file', f.payment_file_id)
+        OR r.action <> 'distribution.payment_file.release'
         OR r.status <> 'APPROVED'
         OR r.required_approvals < 2);
 COMMENT ON VIEW analytics.commission_payment_mismatch IS
@@ -2650,6 +2693,19 @@ CREATE TABLE ai.assistant_version (
   FOREIGN KEY (tenant_id, suite_id, suite_version_no) REFERENCES ai.evaluation_suite (tenant_id, suite_id, version_no)
 );
 SELECT pg_temp.make_delivered('ai', 'assistant_version', ARRAY['assistant_code','version_no'], ARRAY['text','integer']);
+-- A version (assistant or tool) that leaves APPROVED takes the tenant's AI gate lock exclusively,
+-- so a session or tool call being recorded at the same moment waits and then sees the new status
+-- (review STEP-16e round 2, finding 2).
+CREATE OR REPLACE FUNCTION ai.tg_gate_on_unapprove() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status = 'APPROVED' AND NEW.status <> 'APPROVED' THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('ai.gate|' || NEW.tenant_id::text, 0));
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER a_gate_lock BEFORE UPDATE ON ai.assistant_version FOR EACH ROW EXECUTE FUNCTION ai.tg_gate_on_unapprove();
+CREATE TRIGGER a_gate_lock BEFORE UPDATE ON ai.tool FOR EACH ROW EXECUTE FUNCTION ai.tg_gate_on_unapprove();
 
 -- Evaluation results (IO; synthetic data only): one row per gate of an evaluation run, for an
 -- assistant version or a model version, under an APPROVED suite version.
@@ -2863,8 +2919,8 @@ INSERT INTO ai.kill_switch_transition (from_state, to_state, cause) VALUES
 
 -- Whether an agent may run now (BRL-D17-005, FR-D17-017; review STEP-16e round 1, finding 3):
 -- the agent is ACTIVE, its assistant version is APPROVED, and no engaged kill switch covers all AI,
--- the agent or (when given) the tool.  Takes the tenant's AI gate lock shared, so an engagement or
--- an agent status change being committed is waited for.  Used by sessions, messages, tool calls,
+-- the agent or (when given) the tool.  Takes the tenant's AI gate lock shared, so an engagement, an
+-- agent status change, or an assistant or tool version leaving APPROVED, being committed, is waited for.  Used by sessions, messages, tool calls,
 -- retrievals and proposals.  Returns the assistant version the agent runs.
 CREATE OR REPLACE FUNCTION ai.assert_agent_runs(p_tenant uuid, p_agent text, p_tool text DEFAULT NULL) RETURNS integer
 LANGUAGE plpgsql AS $$
