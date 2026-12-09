@@ -741,6 +741,39 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- Review STEP-16eb round 3, finding 1: the run side builds the rate key lock by hand, so check in
+-- one session that it is the very lock platform.bt_lock_key takes for the cited rate row, using the
+-- key list the rate table's bt_supersede trigger is given.  Same-backend locks never conflict, so
+-- both show in pg_locks; they must be on the same advisory key.  Everything is rolled back.
+BEGIN;
+DO $$
+DECLARE v_keys text[]; n int;
+BEGIN
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
+  INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+  VALUES ('00000000-0000-0000-0000-00000000000a','RG','31000000-0000-0000-0000-000000000001','C',0.40,'[2026-01-01,)','d5000000-0000-0000-0000-0000000000a7','go-live');
+  INSERT INTO distribution.commission_run (tenant_id, run_id, period_month, prepared_by)
+  VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002097','2028-02-01','10000000-0000-0000-0000-000000000005');
+  INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, aum_days, trail_pct_pa, gross_commission, net_payable,
+         structure_code, distributor_category, rate_valid_period, rate_recorded_at)
+  SELECT '00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002097','d5000000-0000-0000-0000-000000000d02',
+         '31000000-0000-0000-0000-000000000001','TRAIL',73000000,0.40,800.0000,800.0000,'RG','C',valid_period,recorded_at
+    FROM distribution.commission_rate WHERE structure_code = 'RG';
+  UPDATE distribution.commission_run SET status = 'CALCULATED', engine_version = 'FE-09@0.1.0', input_manifest = '{}'
+   WHERE run_id = 'd5000000-0000-0000-0000-000000002097';
+  SELECT string_to_array(rtrim(encode(t.tgargs, 'escape'), '\000'), '\000') INTO v_keys
+    FROM pg_trigger t WHERE t.tgrelid = 'distribution.commission_rate'::regclass AND t.tgname = 'bt_supersede';
+  PERFORM platform.bt_lock_key('distribution.commission_rate', v_keys, to_jsonb(r))
+     FROM distribution.commission_rate r WHERE r.structure_code = 'RG';
+  SELECT count(*) INTO n
+    FROM pg_locks s JOIN pg_locks x ON x.locktype = 'advisory' AND x.pid = s.pid AND x.mode = 'ExclusiveLock'
+                                   AND x.classid = s.classid AND x.objid = s.objid AND x.objsubid = s.objsubid
+   WHERE s.locktype = 'advisory' AND s.pid = pg_backend_pid() AND s.mode = 'ShareLock';
+  IF n <> 1 THEN RAISE EXCEPTION 'T2af7 FAIL: % shared run lock(s) on bt_lock_key''s key (keys %)', n, v_keys; END IF;
+  PERFORM pg_temp.ok('T2af7 the run''s shared rate lock is on the same key as platform.bt_lock_key (review STEP-16eb round 3, finding 1)');
+END $$;
+ROLLBACK;
+
 DO $$
 BEGIN
   -- Staff incentives, segments, forecasts, opportunities.

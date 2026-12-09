@@ -207,4 +207,4 @@ Nothing is Approved yet. v0.9 documents written before this standard are kept as
 | DDL-004 | Step 16d DDL additions: `workflow` (without `actor_ref`), `operations` (without corporate actions), `documents`, `investor`; the OMS order-approval copy and gate in `trading`; one reconciliation view in `analytics` (tested on PostgreSQL 16) | Draft | WP4 / Step 16d |
 | DBT-004 | Step 16d database tests (139 checks, passing) | Draft | WP4 / Step 16d |
 | DDL-005 | Step 16e DDL additions: `distribution` (empanelment states, registrations, commission runs and lines of DM-14, payment files), `finance` (ERP loads, FE-08 runs, management close and restatement), `analytics` (metric versions, data quality, certification, access) and `ai` (delivered assistant versions, agents, a kill switch and approved-version check gating sessions, messages, tool calls, retrievals and proposals); two reconciliation views in `analytics` (tested on PostgreSQL 16) | Draft | WP4 / Step 16e |
-| DBT-005 | Step 16e database tests (206 checks, passing) | Draft | WP4 / Step 16e |
+| DBT-005 | Step 16e database tests (207 checks, passing) | Draft | WP4 / Step 16e |
