@@ -938,9 +938,25 @@ BEGIN
   -- days of the run's month that the cited version covered, and carry the line's rate on every one
   -- of those days.  A version approved in advance for a later date splits the cited row (BT-2) but
   -- leaves that rate in force for the month, so it does not block the run; a real correction for
-  -- the month does (review STEP-16e round 3, finding 1).  The current versions overlapping the
-  -- month are read FOR SHARE, so a correction cannot slip in at the same moment (round 2, finding 1).
+  -- the month does (review STEP-16e round 3, finding 1).  A superseding version that keeps the
+  -- same rate for those days is not a correction [DES].  A correction cannot slip in at the same
+  -- moment (round 2, finding 1; review STEP-16eb round 1, finding 1): the transition first takes
+  -- each cited rate key's writer lock (platform.bt_lock_key, as rate versions and closures do), so
+  -- it fails with KEY_BUSY (retry) while a rate write of that key is open, and a rate write of
+  -- that key fails with KEY_BUSY until this transaction ends; then it reads the current versions
+  -- overlapping the month FOR SHARE.  Like every BT path this relies on READ COMMITTED.
   IF NEW.status IN ('CALCULATED','APPROVED') THEN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'ISOLATION_NOT_SUPPORTED: commission runs are calculated or approved only under READ COMMITTED'
+        USING ERRCODE = '0A000';
+    END IF;
+    PERFORM platform.bt_lock_key('distribution.commission_rate', ARRAY['tenant_id','structure_code','plan_id','distributor_category'],
+                                 jsonb_build_object('tenant_id', k.tenant_id, 'structure_code', k.structure_code, 'plan_id', k.plan_id,
+                                                    'distributor_category', k.distributor_category))
+      FROM (SELECT DISTINCT l.tenant_id, l.structure_code, l.plan_id, l.distributor_category
+              FROM distribution.commission_line l
+             WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL'
+             ORDER BY 1, 2, 3, 4) k;
     PERFORM 1 FROM distribution.commission_line l
       JOIN distribution.commission_rate c ON c.tenant_id = l.tenant_id AND c.structure_code = l.structure_code AND c.plan_id = l.plan_id
                                          AND c.distributor_category = l.distributor_category AND c.superseded_at IS NULL
