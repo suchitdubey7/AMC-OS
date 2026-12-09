@@ -725,6 +725,22 @@ BEGIN
   PERFORM pg_temp.ok('T2an an RTA brokerage line is loaded with its provenance (§3.3)');
 END $$;
 
+-- Review STEP-16eb round 2, finding 2: a commission run is calculated or approved only under READ
+-- COMMITTED (the rate key lock and the re-check need a fresh snapshot).  The two-session lock
+-- behaviour (KEY_BUSY on either side, two runs on one key not blocking each other) needs two
+-- sessions and was checked by hand in the Step 16eb run and its reviews.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+DO $$
+BEGIN
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
+  PERFORM pg_temp.expect_fail('T2af6 a commission run is not calculated under REPEATABLE READ',
+    $q$INSERT INTO distribution.commission_run (tenant_id, run_id, period_month, prepared_by)
+       VALUES ('00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002098','2028-01-01','10000000-0000-0000-0000-000000000005');
+       UPDATE distribution.commission_run SET status = 'CALCULATED', engine_version = 'FE-09@0.1.0', input_manifest = '{}'
+        WHERE run_id = 'd5000000-0000-0000-0000-000000002098'$q$, '0A000', 'ISOLATION_NOT_SUPPORTED');
+END $$;
+ROLLBACK;
+
 DO $$
 BEGIN
   -- Staff incentives, segments, forecasts, opportunities.

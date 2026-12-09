@@ -941,22 +941,30 @@ BEGIN
   -- the month does (review STEP-16e round 3, finding 1).  A superseding version that keeps the
   -- same rate for those days is not a correction [DES].  A correction cannot slip in at the same
   -- moment (round 2, finding 1; review STEP-16eb round 1, finding 1): the transition first takes
-  -- each cited rate key's writer lock (platform.bt_lock_key, as rate versions and closures do), so
-  -- it fails with KEY_BUSY (retry) while a rate write of that key is open, and a rate write of
-  -- that key fails with KEY_BUSY until this transaction ends; then it reads the current versions
-  -- overlapping the month FOR SHARE.  Like every BT path this relies on READ COMMITTED.
+  -- each cited rate key's writer lock in SHARED mode (same lock key as platform.bt_lock_key, which
+  -- rate versions and closures take exclusively), so it fails with KEY_BUSY (retry) while a rate
+  -- write of that key is open, and a rate write of that key fails with KEY_BUSY until this
+  -- transaction ends; two runs citing the same key do not block each other (review STEP-16eb
+  -- round 2, finding 1).  One lock per distinct cited key: lock-table capacity
+  -- (max_locks_per_transaction) is an operations setting [ASSUMPTION — sized with real key counts
+  -- in the performance step].  Then it reads the current versions overlapping the month FOR SHARE.
+  -- Like every BT path this relies on READ COMMITTED.
   IF NEW.status IN ('CALCULATED','APPROVED') THEN
     IF current_setting('transaction_isolation') <> 'read committed' THEN
       RAISE EXCEPTION 'ISOLATION_NOT_SUPPORTED: commission runs are calculated or approved only under READ COMMITTED'
         USING ERRCODE = '0A000';
     END IF;
-    PERFORM platform.bt_lock_key('distribution.commission_rate', ARRAY['tenant_id','structure_code','plan_id','distributor_category'],
-                                 jsonb_build_object('tenant_id', k.tenant_id, 'structure_code', k.structure_code, 'plan_id', k.plan_id,
-                                                    'distributor_category', k.distributor_category))
-      FROM (SELECT DISTINCT l.tenant_id, l.structure_code, l.plan_id, l.distributor_category
+    IF EXISTS (
+      SELECT 1
+        FROM (SELECT DISTINCT l.tenant_id, l.structure_code, l.plan_id, l.distributor_category
               FROM distribution.commission_line l
-             WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL'
-             ORDER BY 1, 2, 3, 4) k;
+             WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL') k
+       -- the key text is built exactly as platform.bt_lock_key builds it for this table
+       WHERE NOT pg_try_advisory_xact_lock_shared(hashtextextended(
+               'distribution.commission_rate|' || k.tenant_id::text || '|' || k.structure_code || '|' || k.plan_id::text
+               || '|' || k.distributor_category, 0))) THEN
+      RAISE EXCEPTION 'KEY_BUSY: another transaction is changing a rate cited by run %; retry', OLD.run_id USING ERRCODE = '40001';
+    END IF;
     PERFORM 1 FROM distribution.commission_line l
       JOIN distribution.commission_rate c ON c.tenant_id = l.tenant_id AND c.structure_code = l.structure_code AND c.plan_id = l.plan_id
                                          AND c.distributor_category = l.distributor_category AND c.superseded_at IS NULL
