@@ -627,6 +627,58 @@ BEGIN
        VALUES ('00000000-0000-0000-0000-00000000000a','RC','31000000-0000-0000-0000-000000000001','C',0.45,'[2026-01-01,)','d5000000-0000-0000-0000-0000000000a8','correction');
        UPDATE distribution.commission_run SET status = 'CALCULATED', engine_version = 'FE-09@0.1.0', input_manifest = '{}'
         WHERE run_id = 'd5000000-0000-0000-0000-000000002004'$q$, '23514', 'RATE_CORRECTED');
+  -- Review STEP-16e round 3, finding 1: a version approved in advance for a later date splits the
+  -- cited row (BT-2) but leaves 0.40 in force for December, so the run still moves.  The statement
+  -- ends with MOVED_OK on purpose, so everything is rolled back.
+  PERFORM pg_temp.expect_fail('T2af3 a rate version approved in advance for a later month does not block the run (BRL-D14-005)',
+    $q$       INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RD','31000000-0000-0000-0000-000000000001','C',0.4,'[2026-01-01,)','d5000000-0000-0000-0000-0000000000a7','go-live');
+       INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, aum_days, trail_pct_pa, gross_commission, net_payable,
+              structure_code, distributor_category, rate_valid_period, rate_recorded_at)
+       SELECT '00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d02',
+              '31000000-0000-0000-0000-000000000001','TRAIL',73000000,0.4,800.0000,800.0000,'RD','C',valid_period,recorded_at
+         FROM distribution.commission_rate WHERE structure_code = 'RD';
+       INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RD','31000000-0000-0000-0000-000000000001','C',0.5,'[2027-01-01,)','d5000000-0000-0000-0000-0000000000a8','approved in advance for 2027');
+       UPDATE distribution.commission_run SET status = 'CALCULATED', engine_version = 'FE-09@0.1.0', input_manifest = '{}'
+        WHERE run_id = 'd5000000-0000-0000-0000-000000002004';
+       DO $d$ BEGIN
+         IF (SELECT status FROM distribution.commission_run WHERE run_id = 'd5000000-0000-0000-0000-000000002004') = 'CALCULATED'
+            AND (SELECT count(*) FROM distribution.commission_rate WHERE structure_code = 'RD' AND superseded_at IS NOT NULL) = 1 THEN
+           RAISE EXCEPTION 'MOVED_OK';
+         END IF;
+       END $d$ $q$, 'P0001', 'MOVED_OK');
+  -- A change that starts inside the month (15 December) is a change for days the line already
+  -- priced at 0.40, so the run is refused.
+  PERFORM pg_temp.expect_fail('T2af4 a rate change starting inside the run''s month blocks the run',
+    $q$       INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RE','31000000-0000-0000-0000-000000000001','C',0.4,'[2026-01-01,)','d5000000-0000-0000-0000-0000000000a7','go-live');
+       INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, aum_days, trail_pct_pa, gross_commission, net_payable,
+              structure_code, distributor_category, rate_valid_period, rate_recorded_at)
+       SELECT '00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d02',
+              '31000000-0000-0000-0000-000000000001','TRAIL',73000000,0.4,800.0000,800.0000,'RE','C',valid_period,recorded_at
+         FROM distribution.commission_rate WHERE structure_code = 'RE';
+       INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RE','31000000-0000-0000-0000-000000000001','C',0.5,'[2026-12-15,)','d5000000-0000-0000-0000-0000000000a8','mid-month change');
+       UPDATE distribution.commission_run SET status = 'CALCULATED', engine_version = 'FE-09@0.1.0', input_manifest = '{}'
+        WHERE run_id = 'd5000000-0000-0000-0000-000000002004'$q$, '23514', 'RATE_CORRECTED');
+  -- Review STEP-16e round 3, finding 2: a correction between CALCULATED and APPROVED.
+  PERFORM pg_temp.expect_fail('T2af5 a rate corrected after the run was calculated blocks its approval',
+    $q$       INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RF','31000000-0000-0000-0000-000000000001','C',0.4,'[2026-01-01,)','d5000000-0000-0000-0000-0000000000a7','go-live');
+       INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, line_type, aum_days, trail_pct_pa, gross_commission, net_payable,
+              structure_code, distributor_category, rate_valid_period, rate_recorded_at)
+       SELECT '00000000-0000-0000-0000-00000000000a','d5000000-0000-0000-0000-000000002004','d5000000-0000-0000-0000-000000000d02',
+              '31000000-0000-0000-0000-000000000001','TRAIL',73000000,0.4,800.0000,800.0000,'RF','C',valid_period,recorded_at
+         FROM distribution.commission_rate WHERE structure_code = 'RF';
+       UPDATE distribution.commission_run SET status = 'CALCULATED', engine_version = 'FE-09@0.1.0', input_manifest = '{}'
+        WHERE run_id = 'd5000000-0000-0000-0000-000000002004';
+       INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period, approval_request_id, backdate_reason)
+       VALUES ('00000000-0000-0000-0000-00000000000a','RF','31000000-0000-0000-0000-000000000001','C',0.45,'[2026-01-01,)','d5000000-0000-0000-0000-0000000000a8','correction');
+       SELECT set_config('app.user_id','10000000-0000-0000-0000-000000000007',true);
+       UPDATE distribution.commission_run SET status = 'APPROVED', approval_request_id = 'd5000000-0000-0000-0000-0000000000c9'
+        WHERE run_id = 'd5000000-0000-0000-0000-000000002004'$q$, '23514', 'RATE_CORRECTED');
+  PERFORM pg_temp.as_a('10000000-0000-0000-0000-000000000005');
   PERFORM pg_temp.ok('T2af a claw-back of 1,200 in December (net 0 - 1,200 = -1,200) points at the November (PAID) line it recovers (FR-D14-024)');
   PERFORM pg_temp.expect_fail('T2ag a carried-forward balance is negative (never paid as a negative)',
     $q$INSERT INTO distribution.carry_forward_balance (tenant_id, run_id, distributor_id, period_month, amount)
@@ -1093,11 +1145,17 @@ BEGIN
   UPDATE analytics.dq_exception SET state = 'ACCEPTED', decision_note = 'market holiday: no flows expected' WHERE exception_id = 'd5000000-0000-0000-0000-000000004101';
   UPDATE analytics.dataset_certification SET state = 'CERTIFIED', state_reason = 'blocking failure accepted' WHERE dataset_code = 'curated.daily_flows';
   PERFORM pg_temp.ok('T4l with the exception accepted by a steward, the dataset is certified for the date');
+  PERFORM set_config('app.transition_cause', 'CREATE', true);   -- the caller's own cause
   INSERT INTO analytics.dq_result (tenant_id, business_date, rule_code, rule_version_no, dataset_code, outcome, checked_count, failed_count)
   VALUES ('00000000-0000-0000-0000-00000000000a','2026-12-01','FLOWS_COMPLETE',1,'curated.daily_flows','FAIL',10,3);
   SELECT count(*) INTO n FROM analytics.dataset_certification WHERE dataset_code = 'curated.daily_flows' AND business_date = '2026-12-01' AND state = 'UNCERTIFIED';
   IF n <> 1 THEN RAISE EXCEPTION 'T4l2 FAIL'; END IF;
   PERFORM pg_temp.ok('T4l2 a later failure of a blocking rule withdraws the day''s certification at once (FR-D16-024)');
+  IF current_setting('app.transition_cause', true) IS DISTINCT FROM 'CREATE' THEN
+    RAISE EXCEPTION 'T4l3 FAIL: transition cause is now %', current_setting('app.transition_cause', true);
+  END IF;
+  PERFORM set_config('app.transition_cause', '', true);
+  PERFORM pg_temp.ok('T4l3 the withdrawal leaves the caller''s transition cause as it was (review STEP-16e round 3, finding 3)');
   SELECT count(*) INTO n FROM ONLY analytics.dq_result_2026 WHERE result_id IN ('d5000000-0000-0000-0000-000000004001','d5000000-0000-0000-0000-000000004002');
   IF n <> 2 THEN RAISE EXCEPTION 'T4m FAIL: % rows in the 2026 partition', n; END IF;
   PERFORM pg_temp.ok('T4m DQ results land in their yearly partition (DA-001 §6.1)');
