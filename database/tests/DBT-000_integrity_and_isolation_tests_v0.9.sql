@@ -208,6 +208,7 @@ END $$;
 -- =====================================================================
 BEGIN;
 SET LOCAL app.tenant_id = '00000000-0000-0000-0000-00000000000a';
+SET LOCAL app.user_id = '10000000-0000-0000-0000-000000000001';   -- DDL-002: the order's author is the acting user
 INSERT INTO investment.decision_record (tenant_id, decision_id, scheme_id, author_user_id, rationale)
 VALUES ('00000000-0000-0000-0000-00000000000a','60000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Add on valuation comfort after Q2 results; within limits.');
 INSERT INTO trading.order (tenant_id, order_id, scheme_id, security_id, side, order_type, quantity, limit_price, decision_id, created_by, trade_date, idempotency_key)
@@ -238,6 +239,7 @@ END $$;
 DO $$
 BEGIN
   PERFORM set_config('app.tenant_id','00000000-0000-0000-0000-00000000000a', true);
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000001', true);
   BEGIN
     INSERT INTO trading.order (tenant_id, scheme_id, security_id, side, order_type, quantity, decision_id, created_by, trade_date, idempotency_key)
     VALUES ('00000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','BUY','MARKET',5,'60000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','2026-11-19','idem-001');
