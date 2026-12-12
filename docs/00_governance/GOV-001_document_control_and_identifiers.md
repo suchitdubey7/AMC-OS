@@ -189,12 +189,15 @@ Nothing is Approved yet. v0.9 documents written before this standard are kept as
 | INT-001 | Integration architecture (adapters, canonical interface, inbound and outbound rules, certification) | Draft | WP3 / Step 14 |
 | INT-002 – INT-018 | Provider specifications (AMFI, FactSet and data vendors, NSE, BSE, CAMS, KFin Technologies, custodians, brokers, banks, depositories, KRAs and CKYC, SEBI sources, valuation and rating agencies, identity providers, AI model provider, corporate ERP, investor-message providers) | Draft | WP3 / Step 14 |
 | DA-001 | Canonical enterprise data model (23 schemas; ERD annexes D01–D17 in `architecture/erds/`) | Draft | WP4 / Step 15 |
+| DA-002 | Data ingestion, lineage and data quality (rules IG, LN, DQ; register of ID references without a foreign key) | Draft | WP4 / Step 19 |
+| DA-002-A1 | Register of the 423 ID references without a foreign key (annex to DA-002, generated from the catalogue; closes DBE-003 G3 in design) | Draft | WP4 / Step 19 |
 | STD-001 | Coding standards | Draft | WP1 |
 | QA-001 | Testing strategy | Draft | WP1 |
 | ADR-0001 – ADR-0008 | Foundational architecture decisions | Draft | WP1 |
 | ADR-0016 – ADR-0019 | Identity provider and sign-in; cache; cloud and regions; API gateway and policy engine (evaluation) | Draft | WP3 / Step 10 |
 | ADR-0020 | Table moves between schemas, one database role per module, named system-worker exceptions (owner-requested proposal) | Draft | WP4 / before Step 16 |
 | ADR-0022 | Migration baseline from frozen reference DDL files (amends ADR-0004; proposed in Step 18) | Draft | WP4 / Step 18 |
+| ADR-0023 | Data pipeline orchestrator: Apache Airflow 3 for data pipelines, Temporal stays for business workflows (proposed in Step 19) | Draft | WP4 / Step 19 |
 | PRD-000 | Master PRD v0.9 (input) | Draft — to be re-keyed | WP2 |
 | DA-000 | Data and database architecture v0.9 (input) | Draft — to be split | WP4 |
 | DDL-000 | Core schema v0.9 (tested on PostgreSQL 16.15) | Draft | WP4 |
@@ -212,6 +215,8 @@ Nothing is Approved yet. v0.9 documents written before this standard are kept as
 | DBE-001 | Data dictionary: rules for classification, retention class, audit rule and time model; table index of all 691 tables and views; completeness check against DA-001 | Draft | WP4 / Step 17 |
 | DBE-001-A1 – DBE-001-A5 | Data dictionary annexes (generated from the catalogue): A1 `platform`, `identity`, `audit`, `master`; A2 `product` … `settlement`; A3 `compliance` … `nav`; A4 `operations` … `investor`; A5 `distribution` … `ai` | Draft | WP4 / Step 17 |
 | DBE-003 | Migrations (rules MG-1…MG-10), schema-diff check, referential-integrity tests and seeds | Draft | WP4 / Step 18 |
+| DBE-002 | Partition, index and capacity strategy (rules PT, IX; ClickHouse triggers; cache time-to-live) | Draft | WP4 / Step 19 |
+| DBE-002-A1 | Foreign keys without a supporting index (annex to DBE-002, generated from the catalogue) | Draft | WP4 / Step 19 |
 | DDL-006 | Step 18 DDL addition: `PII:` comments on the 36 personal-data columns (DBE-001 G5; tested on PostgreSQL 16) | Draft | WP4 / Step 18 |
 | DBT-006 | Step 18 referential-integrity and personal-data tests (10 checks, passing) | Draft | WP4 / Step 18 |
 | MIG-001 – MIG-006 | Alembic baseline revisions applying the frozen DDL-000 … DDL-005 (no downgrade) | Draft | WP4 / Step 18 |
