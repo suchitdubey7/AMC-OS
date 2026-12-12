@@ -401,14 +401,23 @@ END $$;
 -- =====================================================================
 BEGIN;
 SET LOCAL app.tenant_id = '00000000-0000-0000-0000-00000000000a';
+-- DDL-005 (Step 16e): rows are written by an acting user; a TRAIL line cites the exact rate version.
+SET LOCAL app.user_id = '10000000-0000-0000-0000-000000000001';
 INSERT INTO distribution.distributor (tenant_id, distributor_id, arn, name, entity_type)
 VALUES ('00000000-0000-0000-0000-00000000000a','a0000000-0000-0000-0000-000000000001','ARN-12345','Sample MFD','INDIVIDUAL');
+INSERT INTO distribution.commission_rate (tenant_id, structure_code, plan_id, distributor_category, trail_pct_pa, valid_period,
+                                          approval_request_id, backdate_reason)
+VALUES ('00000000-0000-0000-0000-00000000000a','STD','31000000-0000-0000-0000-000000000001','*',0.80,'[2026-01-01,)',
+        'a2000000-0000-0000-0000-000000000001','test fixture for a past month');
 INSERT INTO distribution.commission_run (tenant_id, run_id, period_month, prepared_by)
 VALUES ('00000000-0000-0000-0000-00000000000a','a1000000-0000-0000-0000-000000000001','2026-11-01','10000000-0000-0000-0000-000000000001');
 -- 10,00,000 AUM for 30 days at 0.80% p.a. on 365 basis = 657.5342
-INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, aum_days, trail_pct_pa, gross_commission, net_payable)
-VALUES ('00000000-0000-0000-0000-00000000000a','a1000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001',
-        '31000000-0000-0000-0000-000000000001', 30000000, 0.80, 657.5342, 657.5342);
+INSERT INTO distribution.commission_line (tenant_id, run_id, distributor_id, plan_id, aum_days, trail_pct_pa, gross_commission, net_payable,
+                                          line_type, structure_code, distributor_category, rate_valid_period, rate_recorded_at)
+SELECT '00000000-0000-0000-0000-00000000000a','a1000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001',
+       '31000000-0000-0000-0000-000000000001', 30000000, 0.80, 657.5342, 657.5342, 'TRAIL', r.structure_code, r.distributor_category,
+       r.valid_period, r.recorded_at
+  FROM distribution.commission_rate r WHERE r.structure_code = 'STD';
 COMMIT;
 DO $$ BEGIN PERFORM pg_temp.ok('T7 commission 10,00,000 x 30 days x 0.80% / 365 = 657.5342 accepted by CHECK'); END $$;
 
