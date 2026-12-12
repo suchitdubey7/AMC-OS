@@ -2,11 +2,11 @@
 id: DBE-001
 title: Data dictionary — every table and view of the reference DDL
 status: Draft
-version: 0.1
+version: 0.2
 owner: Data Architect
 approver: Project owner (interim ARB)
 work_package: WP4
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # DBE-001 — Data Dictionary
@@ -34,7 +34,7 @@ The column-level detail is in five annexes, one per schema group, **generated** 
 
 ## 1. Scope
 
-Everything in the reference DDL on `main` as of 12 Dec 2026 (DDL-000 … DDL-005): **682 tables and 9 views** (one of them materialized) in **23 schemas**, **6,355 columns**. Partitions are documented with their parent table. Tables that DA-001 plans but that wait for ADR-0020 (§7.3) are not built yet and therefore not here; they are added when the DDL builds them.
+Everything in the reference DDL on `main` as of 12 Dec 2026 (DDL-000 … DDL-005; DDL-006 of Step 18 adds only the `PII:` column comments, no table or column): **682 tables and 9 views** (one of them materialized) in **23 schemas**, **6,355 columns**. Partitions are documented with their parent table. Tables that DA-001 plans but that wait for ADR-0020 (§7.3) are not built yet and therefore not here; they are added when the DDL builds them.
 
 | Annex | Schemas | Tables and views | Columns | Example from a fixture |
 | --- | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ Where an entity has two state machines (business state and delivery state, for e
 
 ### 3.4 Example records
 
-The "Example" column shows one row per table, taken from the DBT fixtures (**505 tables and views**). These rows passed every constraint and trigger, so they show real, valid shapes. All fixture data is synthetic (GOV-003 §5). Columns marked as personal data (the rule C2 name list, §4.1) are **masked** in the examples even though the fixture values are synthetic (DA-001 M22). The marking goes by column name, so a personal-data column with a name the list does not know would be shown unmasked; G5 (§8) closes this with a column-comment convention. Encrypted and hashed values are shown only as their length. Long text and JSON values are cut at 70 characters. Numbers are shown exactly as the database returns them, with their declared scale (read as decimals, never as floating point).
+The "Example" column shows one row per table, taken from the DBT fixtures (**505 tables and views**). These rows passed every constraint and trigger, so they show real, valid shapes. All fixture data is synthetic (GOV-003 §5). Columns marked as personal data (rule C2, §4.1: since Step 18 the columns whose comment starts with `PII:`, DDL-006) are **masked** in the examples even though the fixture values are synthetic (DA-001 M22). DBT-006 R7 fails if a column named like personal data has no such comment, so a new personal-data column cannot be shown unmasked by mistake (G5, closed). Encrypted and hashed values are shown only as their length. Long text and JSON values are cut at 70 characters. Numbers are shown exactly as the database returns them, with their declared scale (read as decimals, never as floating point).
 
 For **186 tables and views no fixture leaves a row**. Their example column is marked "illustrative": it shows the shape (type-correct placeholder values) but is not checked against the table's triggers. Most of these are transition-table neighbours of rarely tested states, configuration lists and the views. They become fixture examples as the tests grow (§8 G3).
 
@@ -118,13 +118,13 @@ Each table gets one classification, one retention class, one audit rule and one 
 | Rule | Condition | Classification | Tables |
 | --- | --- | --- | --- |
 | C1 | The DDL itself fixes `data_classification = 'RESTRICTED_PII'` on the table | `RESTRICTED_PII` | 13 |
-| C2 | The table has a personal-data column: `*_ciphertext`, `*_hmac`, `pan_last4`, `account_last4`, `email`, `display_name`, `external_subject` (a user's sign-in identity), `client_ip`, `prospect_name`, `ifsc`, `folio_number`, `euin`, `arn`, `residency`, `fatca_reportable`, `tax_status`, or `distribution.distributor.name` (individual distributors, M22) | `RESTRICTED_PII` | 7 |
+| C2 | The table has a personal-data column — since Step 18 a column whose comment starts with `PII:` (DDL-006, convention of DBE-003 §6; the generator reads the comment). The 36 marked columns are: `*_ciphertext`, `*_hmac`, `pan_last4`, `account_last4`, `email`, `display_name`, `external_subject` (a user's sign-in identity), `client_ip`, `prospect_name`, `ifsc`, `folio_number`, `euin`, `arn`, `residency`, `fatca_reportable`, `tax_status`, `distribution.distributor.name` (individual distributors, M22), and the two columns G5 found: `distribution.external_identifier.value`, `platform.notification_channel.address` | `RESTRICTED_PII` | 9 |
 | C3 | Any other tenant table in `investor` whose rows are about a folio or an investor (personal data under the DPDP Act even without a name in it **[VAL — DPO]**). Not `investor.load_run` (provenance), `investor.code_map` (RTA code mapping), `investor.purpose` (the purpose list), `investor.flow_batch` (scheme-level totals) or `investor.platform_file` (tracking of files sent to MF platforms; the file itself is in `operations.outbound_file`) and their history and attempt tables, which go to C5 | `RESTRICTED_PII` | 33 |
-| C6 | A history, closure, version or attempt table takes the stricter of its own classification and its parent's (for example `distribution.euin_closure`, `distribution.distributor_history`) | parent's, if stricter | 3 |
+| C6 | A history, closure, version or attempt table takes the stricter of its own classification and its parent's (for example `distribution.euin_closure`, `distribution.distributor_history`, `distribution.external_identifier_closure`) | parent's, if stricter | 4 |
 | C4 | No tenant column: product-level lists shipped with a release (M3) and records of the cell itself | `INTERNAL` | 138 |
-| C5 | Every other tenant table, and `platform.tenant` | `CONFIDENTIAL` | 497 |
+| C5 | Every other tenant table, and `platform.tenant` | `CONFIDENTIAL` | 494 |
 
-Totals: `RESTRICTED_PII` 56 (55 tables and the view `investor.unit_balance`), `CONFIDENTIAL` 497, `INTERNAL` 138, `PUBLIC` 0. No table is `PUBLIC`: even published data (a published NAV, a scheme document) sits in tables that also hold unpublished rows. Single **rows** can carry their own classification where the DDL has a `data_classification` column (the `master` versions, `documents.document`), which may be lower than the table's.
+Totals: `RESTRICTED_PII` 59 (58 tables and the view `investor.unit_balance`), `CONFIDENTIAL` 494, `INTERNAL` 138, `PUBLIC` 0. No table is `PUBLIC`: even published data (a published NAV, a scheme document) sits in tables that also hold unpublished rows. Single **rows** can carry their own classification where the DDL has a `data_classification` column (the `master` versions, `documents.document`), which may be lower than the table's.
 
 `audit.audit_event` and `identity.session` are `RESTRICTED_PII` because they hold the user's IP address (`client_ip`), which is personal data of staff. `audit.access_log` is `CONFIDENTIAL`. This differs from DA-001 M22, which says personal data is held only in `investor`, `distribution` and `identity`, encrypted with tenant keys, and from DM-19, which relies on the audit trail holding no readable personal data when a tenant's keys are destroyed at exit: `client_ip` is plain `inet`. §8 G11 and owner question **Q106** ask whether staff IP addresses are masked, encrypted or exempt; §9 lists the DA-001 change. DA-001 M22 also forbids unmasked personal data in audit **images** (the before / after JSON); the DBT check that proves this is not written yet (§8 G4).
 
@@ -161,12 +161,12 @@ Where two classes could apply (for example an investor complaint is both an inve
 
 | Rule | Condition | Audit rule | Meaning | Tables |
 | --- | --- | --- | --- | --- |
-| U1 | Classification `RESTRICTED_PII` | `ACCESS` | Changes as for `FULL` or `EVENT`, **and every read** is logged in `audit.access_log` | 56 (55 tables and the view `investor.unit_balance`, whose reads show personal data) |
-| U2 | Time model IO, LOG or M3, or an insert-only trigger (`platform.tg_immutable`) | `EVENT` | The row itself is the record; the database refuses update and delete | 410 |
-| U3 | Any other table | `FULL` | Before and after images through the audit write function (EA-003 B8) | 217 |
+| U1 | Classification `RESTRICTED_PII` | `ACCESS` | Changes as for `FULL` or `EVENT`, **and every read** is logged in `audit.access_log` | 59 (58 tables and the view `investor.unit_balance`, whose reads show personal data) |
+| U2 | Time model IO, LOG or M3, or an insert-only trigger (`platform.tg_immutable`) | `EVENT` | The row itself is the record; the database refuses update and delete | 409 |
+| U3 | Any other table | `FULL` | Before and after images through the audit write function (EA-003 B8) | 215 |
 | U4 | Other views (8 of the 9) | — | A view holds no rows; its base tables are audited. A view still shows a retention class: that of the records it shows | 8 |
 
-`ACCESS` on all 56 `RESTRICTED_PII` tables and views means every read of investor data, and of the audit trail itself (it holds staff IP addresses), is logged. That is the strict reading of DA-001 §7; it has a cost in log volume, so it is owner question **Q104** (§8).
+`ACCESS` on all 59 `RESTRICTED_PII` tables and views means every read of investor data, and of the audit trail itself (it holds staff IP addresses), is logged. That is the strict reading of DA-001 §7; it has a cost in log volume, so it is owner question **Q104** (§8).
 
 ### 4.4 Time model (DA-001 §3.1)
 
@@ -219,7 +219,7 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`platform.environment_release`](DBE-001-A1_platform_identity_audit_master.md#platformenvironment_release) | table | IO | INTERNAL | CONFIGURATION | EVENT | 7 | illustrative |
 | [`platform.feature_flag`](DBE-001-A1_platform_identity_audit_master.md#platformfeature_flag) | table | MU | CONFIDENTIAL | CONFIGURATION | FULL | 9 | illustrative |
 | [`platform.idempotency_key`](DBE-001-A1_platform_identity_audit_master.md#platformidempotency_key) | table | MU | CONFIDENTIAL | MESSAGING | FULL | 7 | illustrative |
-| [`platform.notification_channel`](DBE-001-A1_platform_identity_audit_master.md#platformnotification_channel) | table | MU | CONFIDENTIAL | CONFIGURATION | FULL | 10 | illustrative |
+| [`platform.notification_channel`](DBE-001-A1_platform_identity_audit_master.md#platformnotification_channel) | table | MU | RESTRICTED_PII | CONFIGURATION | ACCESS | 10 | illustrative |
 | [`platform.organisation_unit`](DBE-001-A1_platform_identity_audit_master.md#platformorganisation_unit) | table | BT | CONFIDENTIAL | CONFIGURATION | FULL | 3 | fixture |
 | [`platform.organisation_unit_version`](DBE-001-A1_platform_identity_audit_master.md#platformorganisation_unit_version) | table | BT | CONFIDENTIAL | CONFIGURATION | FULL | 11 | fixture |
 | [`platform.organisation_unit_version_closure`](DBE-001-A1_platform_identity_audit_master.md#platformorganisation_unit_version_closure) | table | IO | CONFIDENTIAL | CONFIGURATION | EVENT | 12 | illustrative |
@@ -756,8 +756,8 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`distribution.due_diligence_review`](DBE-001-A5_distribution_finance_analytics_ai.md#distributiondue_diligence_review) | table | IO | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 10 | fixture |
 | [`distribution.euin`](DBE-001-A5_distribution_finance_analytics_ai.md#distributioneuin) | table | BT | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 14 | fixture |
 | [`distribution.euin_closure`](DBE-001-A5_distribution_finance_analytics_ai.md#distributioneuin_closure) | table | IO | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 13 | illustrative |
-| [`distribution.external_identifier`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionexternal_identifier) | table | BT | CONFIDENTIAL | DISTRIBUTION_RECORD | FULL | 16 | fixture |
-| [`distribution.external_identifier_closure`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionexternal_identifier_closure) | table | IO | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 12 | illustrative |
+| [`distribution.external_identifier`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionexternal_identifier) | table | BT | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 16 | fixture |
+| [`distribution.external_identifier_closure`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionexternal_identifier_closure) | table | IO | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 12 | illustrative |
 | [`distribution.hierarchy_link`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionhierarchy_link) | table | BT | CONFIDENTIAL | DISTRIBUTION_RECORD | FULL | 7 | fixture |
 | [`distribution.hierarchy_link_closure`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionhierarchy_link_closure) | table | IO | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 13 | illustrative |
 | [`distribution.incentive_rule`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionincentive_rule) | table | VR | CONFIDENTIAL | DISTRIBUTION_RECORD | FULL | 14 | fixture |
@@ -948,10 +948,10 @@ For 19 tables the code read from the built triggers differs from DA-001 §4. The
 | # | Gap | Closed by |
 | --- | --- | --- |
 | G1 | Retention **periods** for all 18 classes | REG-001 (Step 25) **[VAL]** |
-| G2 | Whether every read of `RESTRICTED_PII` tables is logged (`ACCESS` on all 56, rule U1 with C2, C3, C6), including the audit trail and the 33 investor tables that hold no name | Owner question **Q104** |
+| G2 | Whether every read of `RESTRICTED_PII` tables is logged (`ACCESS` on all 59, rule U1 with C2, C3, C6), including the audit trail and the 33 investor tables that hold no name | Owner question **Q104** |
 | G3 | 186 tables and views have only an illustrative example | Later DBT tests; the generator picks fixtures up automatically |
-| G4 | No DBT check yet proves that audit images, event payloads and AI logs hold no unmasked personal data (DA-001 M22) | Step 18 (referential-integrity and data tests) |
-| G5 | The personal-data column list of rule C2 goes by column name, not a scan of values; a personal-data column with a name not on the list would be missed and its example shown unmasked. Known cases today: `distribution.external_identifier.value` (an RTA broker code of a distributor, who may be an individual) and `platform.notification_channel.address` (an e-mail address, which may be a person's own; DA-001 §4.1 intends role mailboxes) | Add a `COMMENT ON COLUMN … 'PII'` convention in the Step 18 migrations and let the generator read it **[DES]** |
+| G4 | ~~No DBT check yet proves that audit images, event payloads and AI logs hold no unmasked personal data (DA-001 M22)~~ | **Closed in Step 18:** DBT-006 R8 / R8b scan the six payload columns for personal-data key names (limits: DBE-003 §5.4) |
+| G5 | ~~The personal-data column list of rule C2 went by column name~~ (known misses `distribution.external_identifier.value`, `platform.notification_channel.address`) | **Closed in Step 18:** DDL-006 marks the 36 personal-data columns with `PII:` comments, the generator reads them, DBT-006 R7 fails on an unmarked column named like personal data (DBE-003 §6) |
 | G6 | Index strategy, partition plan and capacity | DBE-002 (Step 19) |
 | G7 | JSON Schemas of the INT-001 canonical families (DA-001 §10 G6) | Owner: `contracts/schemas/` is owner-only; the column lists they need are now in the annexes |
 | G8 | The retention-class list (§4.2) is a proposal | Owner question **Q105** |
@@ -965,7 +965,7 @@ For 19 tables the code read from the built triggers differs from DA-001 §4. The
 | --- | --- | --- |
 | DA-001 | §10 G7 closed by this document; §4 to add the 34 tables of §7.2 and take the 19 time-model codes of §7.4; M22 to say how staff IP addresses in `audit` and `identity.session` are treated (G11, Q106) | Next DA-001 revision |
 | REG-001 (Step 25) | Set a period for each of the 18 retention classes of §4.2 | Step 25 |
-| Step 18 (migrations) | Regenerate the annexes in CI as a schema-diff check; add the column-comment convention of G5 | Step 18 (CI is owner-only) |
+| Step 18 (migrations) | Column-comment convention of G5 added (DDL-006, annexes A1 and A5 regenerated: 3 tables now `RESTRICTED_PII`). Regenerating the annexes in CI as an exact diff is not possible yet: fixture rows carry clock times and random IDs (DBE-003 G4) | Done in Step 18, except the CI regeneration (DBE-003 G4) |
 | DBE-002 (Step 19) | Index and partition strategy from the annexes' index and partition rows | Step 19 |
 | `docs/06_database_engineering/README.md` | Lists DBE-001 and its annexes | This step |
 

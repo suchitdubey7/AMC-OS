@@ -6,7 +6,7 @@ version: 0.1
 owner: Data Architect
 approver: Project owner (interim ARB)
 work_package: WP4
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # DBE-001-A1 — Data dictionary: Platform, identity, audit and master data (D01, D16)
@@ -492,9 +492,9 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(holds personal-data columns (rule C2))* |
 | Retention class | CONFIGURATION — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | FULL *(changeable row: before / after images (rule U3))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (illustrative) |
@@ -503,7 +503,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | 2 | `channel_id` | uuid | NOT NULL | `gen_random_uuid()` |  | 00000000-0000-4000-8000-000000000001 |
 | 3 | `channel_type` | text | NOT NULL |  |  | EXAMPLE |
 | 4 | `purpose_code` | text | NOT NULL |  |  | EXAMPLE |
-| 5 | `address` | text | NOT NULL |  |  | EXAMPLE |
+| 5 | `address` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 6 | `status` | text | NOT NULL | `'ACTIVE'::text` |  | EXAMPLE |
 | 7 | `updated_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-11-30T10:00:00+00:00 |
 | 8 | `row_version` | integer | NOT NULL | `1` |  | 1 |

@@ -210,3 +210,8 @@ Nothing is Approved yet. v0.9 documents written before this standard are kept as
 | DBT-005 | Step 16e database tests (207 checks, passing) | Draft | WP4 / Step 16e |
 | DBE-001 | Data dictionary: rules for classification, retention class, audit rule and time model; table index of all 691 tables and views; completeness check against DA-001 | Draft | WP4 / Step 17 |
 | DBE-001-A1 – DBE-001-A5 | Data dictionary annexes (generated from the catalogue): A1 `platform`, `identity`, `audit`, `master`; A2 `product` … `settlement`; A3 `compliance` … `nav`; A4 `operations` … `investor`; A5 `distribution` … `ai` | Draft | WP4 / Step 17 |
+| DBE-003 | Migrations (rules MG-1…MG-10), schema-diff check, referential-integrity tests and seeds | Draft | WP4 / Step 18 |
+| DDL-006 | Step 18 DDL addition: `PII:` comments on the 36 personal-data columns (DBE-001 G5; tested on PostgreSQL 16) | Draft | WP4 / Step 18 |
+| DBT-006 | Step 18 referential-integrity and personal-data tests (10 checks, passing) | Draft | WP4 / Step 18 |
+| MIG-001 – MIG-006 | Alembic baseline revisions applying the frozen DDL-000 … DDL-005 (no downgrade) | Draft | WP4 / Step 18 |
+| MIG-007 | Alembic revision applying DDL-006, with downgrade | Draft | WP4 / Step 18 |

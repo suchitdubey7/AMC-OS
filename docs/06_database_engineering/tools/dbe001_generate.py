@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the DBE-001 data dictionary annexes from the reference database's catalogue.
 
-Documentation tool for DBE-001 (Step 17).  It is not application code and is not run by CI.
+Documentation tool for DBE-001 (Step 17; Step 18 reads the "PII:" column comments of DDL-006).  It is not application code and is not run by CI.
 It reads, never writes, a PostgreSQL 16 database on which every database/ddl/*.sql file has
 been applied in order and every database/tests/*.sql file has been run (the test fixtures give
 the example rows).  The classification, retention-class and audit-rule assignment rules are
@@ -71,6 +71,9 @@ MESSAGING_TABLES = {"platform.outbox_event", "platform.idempotency_key"}
 CELL_RECORDS = {"platform.tenant", "platform.cell", "platform.environment_release"}
 
 # ---------------------------------------------------------------- DBE-001 §4.1 personal-data columns
+# Since Step 18 (DDL-006, DBE-001 G5) a personal-data column is one whose column comment starts with
+# "PII:".  The name pattern below is kept only as a cross-check: a column that matches it but has no
+# PII comment is reported (DBT-006 R7 fails on the same condition).
 PII_COLUMN = re.compile(r"(_ciphertext$|_hmac$|^pan_last4$|^account_last4$|^email$|^display_name$|^external_subject$"
                         r"|^prospect_name$|^ifsc$|^folio_number$|^euin$|^arn$|^client_ip$|^residency$"
                         r"|^fatca_reportable$|^tax_status$)")
@@ -79,7 +82,6 @@ INVESTOR_NOT_PERSONAL = {"load_run", "code_map", "purpose", "flow_batch", "platf
 CHILD_SUFFIXES = ("_history", "_closure", "_version", "_attempt")
 CLS_ORDER = {"PUBLIC": 0, "INTERNAL": 1, "CONFIDENTIAL": 2, "RESTRICTED_PII": 3}
 # Individual distributors' and EUIN holders' names (M22): plain-text name of a distributor.
-PII_EXTRA = {("distribution", "distributor", "name")}
 
 NO_TENANT_OK = "product-level list (DA-001 M3)"
 
@@ -253,8 +255,12 @@ def da_code(cell: str) -> str:
 
 
 def pii_columns(t) -> list[str]:
-    return [c["name"] for c in (t["columns"] or [])
-            if PII_COLUMN.search(c["name"]) or (t["schema"], t["name"], c["name"]) in PII_EXTRA]
+    return [c["name"] for c in (t["columns"] or []) if (c.get("comment") or "").startswith("PII:")]
+
+
+def unmarked_pii(cat) -> list[str]:
+    return [f"{t['schema']}.{t['name']}.{c['name']}" for t in cat for c in (t["columns"] or [])
+            if PII_COLUMN.search(c["name"]) and not (c.get("comment") or "").startswith("PII:")]
 
 
 def classification(t, tm: str) -> tuple[str, str]:
@@ -426,6 +432,10 @@ def main() -> int:
     a = ap.parse_args()
 
     cat = json.loads(run_psql(a.psql, (Path(__file__).parent / "catalogue.sql").read_text()))
+    missing = unmarked_pii(cat)
+    if missing:
+        raise SystemExit("Columns named like personal data but without a 'PII:' comment (add them to a new "
+                         "DDL file; DBT-006 R7): " + ", ".join(missing))
     da = parse_da001()
     ddlc = parse_ddl_comments()
     origin = origin_map(a.origin_dir)

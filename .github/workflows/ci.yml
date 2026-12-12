@@ -63,6 +63,42 @@ jobs:
           echo "Tenant tables without forced RLS: $n"
           test "$n" -eq 0
 
+  migrations:
+    name: Alembic migrations — schema-diff against the reference DDL, round trip, seeds (DBE-003)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PostgreSQL 16 client tools (pg_dump must match the server's major version)
+        run: sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
+      - run: pip install -r database/migrations/requirements.txt
+      - name: Schema diff (alembic upgrade head == every database/ddl file) and downgrade round trip
+        run: PATH=/usr/lib/postgresql/16/bin:$PATH python database/migrations/schema_diff.py --round-trip
+      - name: Seeds load on a migrated database, twice (idempotent)
+        run: |
+          createdb amcos_seed
+          AMCOS_DATABASE_URL="postgresql+psycopg2://postgres:postgres@localhost:5432/amcos_seed" \
+            alembic -c database/migrations/alembic.ini upgrade head
+          for f in $(ls database/seeds/*.sql | sort); do
+            psql -X -d amcos_seed -v ON_ERROR_STOP=1 -f "$f"
+            psql -X -d amcos_seed -v ON_ERROR_STOP=1 -f "$f"
+          done
+
   governance:
     name: Governance tooling tests (merge gate)
     runs-on: ubuntu-latest

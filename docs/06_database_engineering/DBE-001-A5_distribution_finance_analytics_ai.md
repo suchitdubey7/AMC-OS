@@ -6,7 +6,7 @@ version: 0.1
 owner: Data Architect
 approver: Project owner (interim ARB)
 work_package: WP4
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 ---
 
 # DBE-001-A5 — Data dictionary: Distribution, finance, analytics, AI (D14–D17)
@@ -992,9 +992,9 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | Time model | BT *(bi-temporal triggers (rule T5))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity); `recorded_at` / `superseded_at` (system time) |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(holds personal-data columns (rule C2))* |
 | Retention class | DISTRIBUTION_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | FULL *(changeable row: before / after images (rule U3))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -1007,7 +1007,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 6 | `entity_type` | text | NOT NULL |  |  | DISTRIBUTOR |
 | 7 | `entity_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000000d01 |
 | 8 | `scheme_code` | text | NOT NULL |  |  | RTA_BROKER_CODE |
-| 9 | `value` | text | NOT NULL |  |  | B1001 |
+| 9 | `value` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 10 | `load_run_id` | uuid | null |  |  | NULL |
 | 11 | `source_system` | text | NOT NULL | `'AMC_OS_MANUAL'::text` |  | AMC_OS_MANUAL |
 | 12 | `source_record_ref` | text | null |  |  | NULL |
@@ -1032,9 +1032,9 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | Time model | IO *(BT closure rows, D-76 (rule T4))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `end_date` |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(stricter class of its parent `distribution.external_identifier` (rule C6))* |
 | Retention class | DISTRIBUTION_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (illustrative) |
