@@ -934,22 +934,59 @@ BEGIN
     NEW.paid_at := OLD.paid_at;
   END IF;
   -- A corrected rate forces a superseding run (BRL-D14-005): a run is calculated or approved only
-  -- while every TRAIL line still cites a current rate version.  The cited versions are read
-  -- FOR SHARE, so a correction cannot slip in at the same moment (review STEP-16e round 2, finding 1).
+  -- while, for every TRAIL line, the CURRENT rate versions (superseded_at IS NULL) cover all the
+  -- days of the run's month that the cited version covered, and carry the line's rate on every one
+  -- of those days.  A version approved in advance for a later date splits the cited row (BT-2) but
+  -- leaves that rate in force for the month, so it does not block the run; a real correction for
+  -- the month does (review STEP-16e round 3, finding 1).  A superseding version that keeps the
+  -- same rate for those days is not a correction [DES].  A correction cannot slip in at the same
+  -- moment (round 2, finding 1; review STEP-16eb round 1, finding 1): the transition first takes
+  -- each cited rate key's writer lock in SHARED mode (same lock key as platform.bt_lock_key, which
+  -- rate versions and closures take exclusively), so it fails with KEY_BUSY (retry) while a rate
+  -- write of that key is open, and a rate write of that key fails with KEY_BUSY until this
+  -- transaction ends; two runs citing the same key do not block each other (review STEP-16eb
+  -- round 2, finding 1).  One lock per distinct cited key: lock-table capacity
+  -- (max_locks_per_transaction) is an operations setting [ASSUMPTION — sized with real key counts
+  -- in the performance step].  Then it reads the current versions overlapping the month FOR SHARE.
+  -- Like every BT path this relies on READ COMMITTED.
   IF NEW.status IN ('CALCULATED','APPROVED') THEN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'ISOLATION_NOT_SUPPORTED: commission runs are calculated or approved only under READ COMMITTED'
+        USING ERRCODE = '0A000';
+    END IF;
+    IF EXISTS (
+      SELECT 1
+        FROM (SELECT DISTINCT l.tenant_id, l.structure_code, l.plan_id, l.distributor_category
+              FROM distribution.commission_line l
+             WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL') k
+       -- the key text is built exactly as platform.bt_lock_key builds it for this table
+       WHERE NOT pg_try_advisory_xact_lock_shared(hashtextextended(
+               'distribution.commission_rate|' || k.tenant_id::text || '|' || k.structure_code || '|' || k.plan_id::text
+               || '|' || k.distributor_category, 0))) THEN
+      RAISE EXCEPTION 'KEY_BUSY: another transaction is changing a rate cited by run %; retry', OLD.run_id USING ERRCODE = '40001';
+    END IF;
     PERFORM 1 FROM distribution.commission_line l
-      JOIN distribution.commission_rate r ON r.tenant_id = l.tenant_id AND r.structure_code = l.structure_code AND r.plan_id = l.plan_id
-                                         AND r.distributor_category = l.distributor_category AND r.valid_period = l.rate_valid_period
-                                         AND r.recorded_at = l.rate_recorded_at
+      JOIN distribution.commission_rate c ON c.tenant_id = l.tenant_id AND c.structure_code = l.structure_code AND c.plan_id = l.plan_id
+                                         AND c.distributor_category = l.distributor_category AND c.superseded_at IS NULL
+                                         AND c.valid_period && daterange(NEW.period_month, (NEW.period_month + interval '1 month')::date)
      WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL'
-       FOR SHARE OF r;
-    IF EXISTS (SELECT 1 FROM distribution.commission_line l
-                 JOIN distribution.commission_rate r ON r.tenant_id = l.tenant_id AND r.structure_code = l.structure_code AND r.plan_id = l.plan_id
-                                                    AND r.distributor_category = l.distributor_category AND r.valid_period = l.rate_valid_period
-                                                    AND r.recorded_at = l.rate_recorded_at
-                WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL' AND r.superseded_at IS NOT NULL) THEN
-      RAISE EXCEPTION 'RATE_CORRECTED: run % has a line citing a rate version that was corrected; prepare a new run', OLD.run_id
-        USING ERRCODE = '23514';
+       FOR SHARE OF c;
+    IF EXISTS (
+      SELECT 1
+        FROM (SELECT l.*, l.rate_valid_period * daterange(NEW.period_month, (NEW.period_month + interval '1 month')::date) AS days
+                FROM distribution.commission_line l
+               WHERE l.tenant_id = NEW.tenant_id AND l.run_id = NEW.run_id AND l.line_type = 'TRAIL') l
+       WHERE EXISTS (SELECT 1 FROM distribution.commission_rate c
+                      WHERE c.tenant_id = l.tenant_id AND c.structure_code = l.structure_code AND c.plan_id = l.plan_id
+                        AND c.distributor_category = l.distributor_category AND c.superseded_at IS NULL
+                        AND c.valid_period && l.days AND c.trail_pct_pa IS DISTINCT FROM l.trail_pct_pa)
+          OR NOT coalesce((SELECT range_agg(c.valid_period * l.days) FROM distribution.commission_rate c
+                            WHERE c.tenant_id = l.tenant_id AND c.structure_code = l.structure_code AND c.plan_id = l.plan_id
+                              AND c.distributor_category = l.distributor_category AND c.superseded_at IS NULL
+                              AND c.valid_period && l.days AND c.trail_pct_pa = l.trail_pct_pa)
+                          @> l.days, false)) THEN
+      RAISE EXCEPTION 'RATE_CORRECTED: run % has a line whose rate for % was corrected after the line was written; prepare a new run',
+        OLD.run_id, NEW.period_month USING ERRCODE = '23514';
     END IF;
   END IF;
   IF NEW.status = 'SUPERSEDED' AND pg_trigger_depth() < 2 THEN
@@ -971,11 +1008,13 @@ CREATE TRIGGER commission_run_e_rules BEFORE INSERT OR UPDATE OR DELETE ON distr
   FOR EACH ROW EXECUTE FUNCTION distribution.tg_commission_run_rules();
 CREATE OR REPLACE FUNCTION distribution.tg_commission_run_supersede() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE v_cause text := current_setting('app.transition_cause', true);
 BEGIN
   IF NEW.status = 'APPROVED' AND OLD.status <> 'APPROVED' AND NEW.supersedes_run_id IS NOT NULL THEN
     PERFORM set_config('app.transition_cause', 'STATE_CHANGE', true);
     UPDATE distribution.commission_run SET status = 'SUPERSEDED'
      WHERE tenant_id = NEW.tenant_id AND run_id = NEW.supersedes_run_id;
+    PERFORM set_config('app.transition_cause', coalesce(v_cause, ''), true);  -- restore the caller's cause
   END IF;
   RETURN NULL;
 END $$;
@@ -1763,6 +1802,7 @@ END $$;
 CREATE TRIGGER calc_run_key BEFORE INSERT ON finance.calc_run FOR EACH ROW EXECUTE FUNCTION finance.tg_calc_run_key();
 CREATE OR REPLACE FUNCTION finance.tg_calc_run_supersede() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE v_cause text := current_setting('app.transition_cause', true);
 BEGIN
   IF TG_WHEN = 'BEFORE' THEN
     IF NEW.state = 'SUPERSEDED' AND OLD.state <> 'SUPERSEDED' AND pg_trigger_depth() < 2 THEN
@@ -1774,6 +1814,7 @@ BEGIN
     PERFORM set_config('app.transition_cause', 'STATE_CHANGE', true);
     UPDATE finance.calc_run SET state = 'SUPERSEDED', finished_at = finished_at
      WHERE tenant_id = NEW.tenant_id AND calc_run_id = NEW.supersedes_run_id AND state = 'COMPLETED';
+    PERFORM set_config('app.transition_cause', coalesce(v_cause, ''), true);  -- restore the caller's cause
   END IF;
   RETURN NULL;
 END $$;
@@ -2096,11 +2137,13 @@ CREATE TRIGGER management_period_e_rules BEFORE INSERT OR UPDATE OR DELETE ON fi
   FOR EACH ROW EXECUTE FUNCTION finance.tg_management_period_rules();
 CREATE OR REPLACE FUNCTION finance.tg_management_period_restate() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE v_cause text := current_setting('app.transition_cause', true);
 BEGIN
   IF NEW.state = 'CLOSED' AND OLD.state <> 'CLOSED' AND NEW.version_no > 1 THEN
     PERFORM set_config('app.transition_cause', 'STATE_CHANGE', true);
     UPDATE finance.management_period SET state = 'RESTATED'
      WHERE tenant_id = NEW.tenant_id AND period_month = NEW.period_month AND version_no = NEW.version_no - 1;
+    PERFORM set_config('app.transition_cause', coalesce(v_cause, ''), true);  -- restore the caller's cause
   END IF;
   RETURN NULL;
 END $$;
@@ -2411,6 +2454,7 @@ CREATE TRIGGER dataset_certification_gate BEFORE INSERT OR UPDATE ON analytics.d
 -- so a certification and a new failure never pass each other.
 CREATE OR REPLACE FUNCTION analytics.tg_dq_result_uncertify() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE v_cause text := current_setting('app.transition_cause', true);
 BEGIN
   IF NEW.outcome <> 'PASS' AND EXISTS (SELECT 1 FROM analytics.dq_rule q WHERE q.tenant_id = NEW.tenant_id AND q.rule_code = NEW.rule_code
                                           AND q.version_no = NEW.rule_version_no AND q.severity = 'BLOCKING') THEN
@@ -2419,6 +2463,7 @@ BEGIN
     PERFORM set_config('app.transition_cause', 'STATE_CHANGE', true);
     UPDATE analytics.dataset_certification SET state = 'UNCERTIFIED', state_reason = 'blocking rule ' || NEW.rule_code || ' failed'
      WHERE tenant_id = NEW.tenant_id AND dataset_code = NEW.dataset_code AND business_date = NEW.business_date AND state = 'CERTIFIED';
+    PERFORM set_config('app.transition_cause', coalesce(v_cause, ''), true);  -- restore the caller's cause (review STEP-16e round 3, finding 3)
   END IF;
   RETURN NULL;
 END $$;
