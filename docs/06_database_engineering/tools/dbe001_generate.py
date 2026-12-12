@@ -11,6 +11,7 @@ Usage (from the repository root):
   python3 docs/06_database_engineering/tools/dbe001_generate.py \
       --psql "psql -h /tmp -U postgres -d amcos" \
       --origin-dir <dir with after_DDL-00n.txt table lists>   # optional, see DBE-001 §3
+      --doc-version 0.2 --date 2026-12-13                    # front matter of the annexes (required)
 
 The --origin-dir lists ("First created in") come from a second, empty database on which the DDL
 files are applied one at a time, listing the tables and views after each:
@@ -429,8 +430,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--psql", required=True)
     ap.add_argument("--origin-dir", type=Path)
-    ap.add_argument("--doc-version", default="0.2", help="front-matter version of the annexes")
-    ap.add_argument("--date", default="2026-12-13", help="front-matter last_updated of the annexes")
+    ap.add_argument("--doc-version", required=True, help="front-matter version of the annexes, e.g. 0.2")
+    ap.add_argument("--date", required=True, help="front-matter last_updated of the annexes, YYYY-MM-DD")
     a = ap.parse_args()
 
     cat = json.loads(run_psql(a.psql, (Path(__file__).parent / "catalogue.sql").read_text()))

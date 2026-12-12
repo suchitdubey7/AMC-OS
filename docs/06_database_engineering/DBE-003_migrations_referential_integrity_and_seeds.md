@@ -129,7 +129,7 @@ DBT-006 runs after DBT-000 … DBT-005, so it also checks the rows their fixture
 | R4 | The same-schema references without a declared foreign key are exactly the 40 of the register (§5.2): a new one fails the test until it gets a foreign key or a register row with a reason | M4 |
 | R5, R5b | None of the 38 checked references has an orphan value; a planted orphan is found (and rolled back) | M4 |
 | R6 | Counts the other `*_id` columns that have no foreign key (423 today): ID references across schemas or not resolvable by name (information only, G3) | M4 |
-| R7 | Every column named like personal data — the DBE-001 rule C2 pattern, or one of the plain names of R8 such as `pan`, `mobile`, `date_of_birth` — carries a `PII:` comment; every marked column is in `investor`, `distribution` or `identity`, except the two recorded ones (§6) | M22, DBE-001 G5 |
+| R7 | Every column named like personal data — the DBE-001 rule C2 pattern, one of the plain names of R8 such as `pan`, `mobile`, `date_of_birth`, or a name ending `_pan`, `_dob`, `_mobile`, `_phone`, `_aadhaar` — carries a `PII:` comment; every marked column is in `investor`, `distribution` or `identity`, except the two recorded ones (§6) | M22, DBE-001 G5 |
 | R8, R8b | No personal-data key name (the 36 marked column names except `name`, `value`, `address`, plus 29 plain names such as `pan`, `account_number`, `mobile`, `date_of_birth`, `aadhaar`, `ckyc_number`, `holder_name`: 53 in all) appears at any depth in the six payload columns (audit before / after images, `platform.outbox_event.payload`, `trading.order_event.detail`, `ai.tool_call_log.input_payload`, `ai.proposal.payload`); planted keys (`pan_last4`, and a plain `pan` inside an array) are found | M22, DBE-001 G4 |
 
 Result in Step 18: 10 of 10 pass (R6 prints a count) on the reference database after DBT-000 … DBT-005 (which still pass: 23, 43, 91, 157, 139, 207 checks).
@@ -153,16 +153,16 @@ The 423 other `*_id` columns without a foreign key include `maker_user_id`, `req
 | L1 | R8 checks **key names**, not values: a personal-data value under an innocent key (for example free text in an AI message) is not found. AI message text and document contents are not scanned |
 | L2 | The fixtures leave few payload rows (2 audit events without images, no outbox events, 32 order events, 3 tool calls, 2 proposals), so R8 is a guard for future data more than a proof about today's |
 | L3 | The generic names `name`, `value` and `address` are left out of the key list, because payloads use them for things that are not about a person (a scheme name); a person's name must therefore never travel under the key `name` **[DES]** |
-| L5 | The plain-name list is fixed in DBT-006 **[DES]**: a payload using another word for a personal identifier (for example a vendor's own field name) is not found. Payloads refer to people and bank accounts by ID; `account_number` is refused in payloads even for a scheme's own account |
 | L4 | "Masked" has no agreed format yet, so R8 allows **no** personal-data key at all in these payloads (records are referred to by ID); a masking format, if one is needed, comes with SEC-001 (Step 25) |
+| L5 | The plain-name list is fixed in DBT-006 **[DES]**: a payload using another word for a personal identifier (for example a vendor's own field name) is not found. Payloads refer to people and bank accounts by ID; `account_number` is refused in payloads even for a scheme's own account |
 
 ## 6. Personal-data column comments (DBE-001 G5)
 
 DDL-006 marks every personal-data column with a comment of the form `PII: <why>` — for example `COMMENT ON COLUMN investor.investor.pan_ciphertext IS 'PII: encrypted with the tenant data key'`. The comment is the one place that says a column holds personal data:
 
 - the DBE-001 generator reads it (it no longer guesses from column names, and stops if a column named like personal data has no comment);
-- DBT-006 R7 fails when a column named like personal data (rule C2 pattern, or a plain name such as `pan`, `mobile`, `date_of_birth`) has no `PII:` comment, so such a column cannot be added unmarked; a personal-data column with an unusual name still depends on its author marking it;
-- DBT-006 R8 takes the key names it looks for from the marked columns.
+- DBT-006 R7 fails when a column named like personal data (rule C2 pattern, a plain name such as `pan`, `mobile`, `date_of_birth`, or a name ending `_pan`, `_dob`, `_mobile`, `_phone`, `_aadhaar`) has no `PII:` comment, so such a column cannot be added unmarked; a personal-data column with an unusual name still depends on its author marking it;
+- DBT-006 R8 takes the key names it looks for from the marked columns plus the fixed plain-name list (§5, L5).
 
 The 36 marked columns are the DBE-001 rule C2 list plus the two G5 found: `distribution.external_identifier.value` (a distributor's outside code; the distributor may be an individual) and `platform.notification_channel.address` (may be a person's own mailbox). With them, `platform.notification_channel`, `distribution.external_identifier` and its closure table become `RESTRICTED_PII` (DBE-001 v0.2: 59 tables and views). The two columns outside `investor`, `distribution` and `identity` — `audit.audit_event.client_ip` (Q106) and `platform.notification_channel.address` — are the recorded exceptions to M22.
 

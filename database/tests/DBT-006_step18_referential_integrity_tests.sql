@@ -337,7 +337,8 @@ BEGIN
      AND s.nspname NOT IN ('pg_catalog','information_schema','pg_toast','public')
      AND a.attnum > 0 AND NOT a.attisdropped
      AND (a.attname ~ '(_ciphertext$|_hmac$|^pan_last4$|^account_last4$|^email$|^display_name$|^external_subject$|^prospect_name$|^ifsc$|^folio_number$|^euin$|^arn$|^client_ip$|^residency$|^fatca_reportable$|^tax_status$)'
-          OR a.attname IN (SELECT name FROM plain_pii_name WHERE column_check))
+          OR a.attname IN (SELECT name FROM plain_pii_name WHERE column_check)
+          OR a.attname ~ '(_pan|_dob|_mobile|_phone|_aadhaar)$')  -- prefixed forms (review STEP-18 round 2, finding 3)
      AND coalesce(col_description(c.oid, a.attnum), '') NOT LIKE 'PII:%';
   IF n <> 0 THEN RAISE EXCEPTION 'R7 FAIL: personal-data columns without the PII comment: %', v; END IF;
   -- the comment says what the column holds: "PII: <reason>", never an empty reason
