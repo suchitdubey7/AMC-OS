@@ -190,7 +190,7 @@ Nothing is Approved yet. v0.9 documents written before this standard are kept as
 | INT-002 – INT-018 | Provider specifications (AMFI, FactSet and data vendors, NSE, BSE, CAMS, KFin Technologies, custodians, brokers, banks, depositories, KRAs and CKYC, SEBI sources, valuation and rating agencies, identity providers, AI model provider, corporate ERP, investor-message providers) | Draft | WP3 / Step 14 |
 | DA-001 | Canonical enterprise data model (23 schemas; ERD annexes D01–D17 in `architecture/erds/`) | Draft | WP4 / Step 15 |
 | DA-002 | Data ingestion, lineage and data quality (rules IG, LN, DQ; register of ID references without a foreign key) | Draft | WP4 / Step 19 |
-| DA-002-A1 | Register of the 423 ID references without a foreign key (annex to DA-002, generated from the catalogue; closes DBE-003 G3 in design) | Draft | WP4 / Step 19 |
+| DA-002-A1 | Register of the 781 ID references without a foreign key (423 `*_id` columns and 358 other `uuid` columns; annex to DA-002, generated from the catalogue; closes DBE-003 G3 in design) | Draft | WP4 / Step 19 |
 | STD-001 | Coding standards | Draft | WP1 |
 | QA-001 | Testing strategy | Draft | WP1 |
 | ADR-0001 – ADR-0008 | Foundational architecture decisions | Draft | WP1 |

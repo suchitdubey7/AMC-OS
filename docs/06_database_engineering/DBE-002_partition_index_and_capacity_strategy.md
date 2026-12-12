@@ -36,7 +36,7 @@ This document says which tables are split into partitions and how those partitio
 | Current state of partitioning, read from the catalogue, and five findings | §2 | — |
 | Partition rules PT-1 … PT-12, archive procedure | §3 | — |
 | Volume classes and capacity model for the largest tenant | §4 | — |
-| Index rules IX-1 … IX-10 and the list of 310 foreign keys without a supporting index | §5; [DBE-002-A1](DBE-002-A1_foreign_keys_without_index.md); generator `docs/06_database_engineering/tools/dbe002_fk_index_report.py` | DBE-002-A1 |
+| Index rules IX-1 … IX-10 and the list of 323 foreign keys without a supporting index | §5; [DBE-002-A1](DBE-002-A1_foreign_keys_without_index.md); generator `docs/06_database_engineering/tools/dbe002_fk_index_report.py` | DBE-002-A1 |
 | ClickHouse trigger values | §6 | — |
 | Cache time-to-live per use (EA-003 G9) | §7 | — |
 | Operating settings, monitoring and the tests to add with DDL-007 | §8, §9 | — |
@@ -85,7 +85,7 @@ Timestamp partitions start at 00:00 Indian Standard Time (bounds read back as `+
 | PT-3 | **Grain.** Monthly for V3 facts and logs; yearly for daily snapshots and results (as built, DA-001 §6.1). A grain changes only by a new DDL file that re-creates future partitions; past partitions are never re-sliced |
 | PT-4 | **Boundaries.** `date` keys: first day of the month / year. `timestamptz` keys: 00:00 Asia/Kolkata on that day; the creating session sets `TimeZone = 'Asia/Kolkata'` explicitly so a server in another zone gives the same bounds |
 | PT-5 | **Names.** `<table>_YYYY_MM`, `<table>_YYYY`, `<table>_default`, in the parent's schema (as built) |
-| PT-6 | **Horizon.** Monthly tables always have at least **three** future months; yearly tables have next year's partition from **1 October** of the year before. A database function `platform.ensure_partitions()` (to be written in DDL-007 with a registry table `platform.partition_policy` listing table, grain and horizon) creates what is missing; a scheduled job runs it daily under the migration-owner role (DBE-003 MG-7). Creating a partition is a routine operation of the shipped function, not a schema change, so it needs no new migration; changing `partition_policy` does |
+| PT-6 | **Horizon.** Monthly tables always have at least **three** future months; yearly tables have next year's partition from **1 October** of the year before. A database function `platform.ensure_partitions()` (to be written in DDL-007 with a registry table `platform.partition_policy` listing table, grain and horizon) creates what is missing. Creating or attaching a partition needs the owner of the parent table, `amc_migration_owner`, whose credential ADR-0020 decision 4 keeps "only by the migration pipeline (CI/CD, from the secrets manager) … never by the application or a person's day-to-day login", with each use logged. So the function is run **by the migration pipeline**, on a monthly schedule and after every deployment — not by an application or worker role, and not by a new definer function that would need its own ADR-0020 exception. A three-month horizon leaves two missed runs of slack, and the horizon alert (§8) fires before the third (review STEP-19 round 1, finding 4). Creating a partition is a routine operation of the shipped function, not a schema change, so it needs no new migration; changing `partition_policy` does |
 | PT-7 | **Create without blocking.** The function creates each new slice as a plain table with the parent's columns and a `CHECK` constraint equal to the partition bounds, then `ATTACH`es it — `SHARE UPDATE EXCLUSIVE` on the parent instead of the `ACCESS EXCLUSIVE` that `CREATE TABLE … PARTITION OF` takes (P5), so running orders, postings and the audit trail are not blocked. It runs outside the NAV window (EA-004 §4.1) |
 | PT-8 | **Security of new slices.** After attaching, the function calls `platform.apply_tenant_rls()` (forced row-level security and the tenant policy on the new slice) and grants **nothing** on the slice to application roles: they reach rows only through the parent, whose grants, triggers and policies apply. DDL-007 also revokes the direct partition grants of P4 |
 | PT-9 | **Default partitions.** Every partitioned table has a default partition as a safety net (add it to the three tables of P2), and the default must stay **empty**: one row in a default partition raises an alert (§8). A non-empty default is emptied by a repair procedure in a maintenance window: detach the default (plain detach, `ACCESS EXCLUSIVE`), create and attach the missing slices, move the rows with `INSERT … SELECT` under the same triggers, re-attach the empty default. Trade-off: a default partition blocks concurrent detach (P5), so archiving takes a short exclusive lock (PT-10); without it a missed horizon would stop writes, including the audit trail |
@@ -112,10 +112,10 @@ Row sizes below are **estimates from the column types** in the catalogue: fixed-
 | Table | Columns | Indexes | Estimated row incl. indexes | Rows a year (DA-000 Ch 9) | About a year | Five years online |
 | --- | --- | --- | --- | --- | --- | --- |
 | `investor.investor_txn` | 41 | 4 | ~730 + 4 × 70 ≈ 1,010 bytes | 50 million | ~50 GB | ~250 GB |
-| `accounting.journal_line` | 13 | 3 | ~260 + ~230 ≈ 490 bytes | ~250 million | ~120 GB | ~610 GB |
-| **Both** | | | | | **~170 GB** | **~860 GB** |
+| `accounting.journal_line` | 13 | 3 | ~260 + 3 × 70 ≈ 470 bytes | ~250 million | ~118 GB | ~590 GB |
+| **Both** | | | | | **~168 GB** | **~840 GB** |
 
-DA-000 Ch 9 and EA-004 §4.1 used about 400 bytes per investor transaction and 250 bytes per journal line *including* indexes (about 80 GB a year, 400 GB for five years). The column-type estimate is about twice that, because `investor_txn` has 41 columns and both tables carry several indexes. The difference matters for EA-004 §4.2: a tenant of this size would need well over one third of a shared cell's database and would be offered a dedicated cell. Neither figure is measured; the capacity test settles it (owner question **Q113**). The other V3 tables (audit trail, AI logs, investor mirror versions, positions) are not estimated here: their row counts depend on how many writes each business process makes, which the first build increment will show.
+DA-000 Ch 9 and EA-004 §4.1 used about 400 bytes per investor transaction and 250 bytes per journal line *including* indexes (about 80 GB a year, 400 GB for five years). The column-type estimate is about twice that (~168 GB against ~82.5 GB a year), because `investor_txn` has 41 columns and both tables carry several indexes. The difference matters for EA-004 §4.2: a tenant of this size would need well over one third of a shared cell's database and would be offered a dedicated cell. Neither figure is measured; the capacity test settles it (owner question **Q113**). The other V3 tables (audit trail, AI logs, investor mirror versions, positions) are not estimated here: their row counts depend on how many writes each business process makes, which the first build increment will show.
 
 ### 4.3 Analytics database
 
@@ -123,13 +123,13 @@ The analytics database (DA-002 §2) holds staging copies of the published column
 
 ## 5. Index rules
 
-Facts (reference database): 960 indexes on non-partition tables (870 B-tree, 90 GiST); every index of a tenant table except one starts with `tenant_id` (the exception is `platform.outbox_event.outbox_unpublished_ix` on `occurred_at` for unpublished events; the outbox relay works tenant by tenant under row-level security (EA-005 §2), so a `(tenant_id, occurred_at)` index serves it as well and DDL-007 should replace it); 697 declared foreign keys (842 counting the copies PostgreSQL keeps per partition, as DBE-003 R2 counts them), of which 310 have no supporting index.
+Facts (reference database): 960 indexes on non-partition tables (870 B-tree, 90 GiST); every index of a tenant table starts with `tenant_id` except two: `platform.tenant_tenant_code_key` on the tenant table itself (`platform.tenant` is left out by `platform.apply_tenant_rls()`), and `platform.outbox_event.outbox_unpublished_ix` on `occurred_at` for unpublished events; the outbox relay works tenant by tenant under row-level security (EA-005 §2), so a `(tenant_id, occurred_at)` index serves it as well and DDL-007 should replace it); 697 declared foreign keys (842 counting the copies PostgreSQL keeps per partition, as DBE-003 R2 counts them), of which 323 have no supporting index (a partial index does not count, since it does not cover every row).
 
 | Rule | Rule text |
 | --- | --- |
-| IX-1 | **Tenant first.** Every index of a tenant table starts with `tenant_id`. Today one index does not (`outbox_unpublished_ix`, above); it is replaced in DDL-007, after which there is no exception |
+| IX-1 | **Tenant first.** Every index of a tenant table starts with `tenant_id`; `platform.tenant` itself is not a tenant table in this sense and is exempt. Today `outbox_unpublished_ix` (above) breaks the rule; it is replaced in DDL-007 |
 | IX-2 | **Keys are the business identity.** Primary and unique keys state what makes a row unique for the business (for example `(tenant_id, rta_code, rta_txn_ref)`), never only a generated ID |
-| IX-3 | **Foreign keys on V3 tables have a supporting index.** The 48 foreign keys on V3 tables without one ([DBE-002-A1](DBE-002-A1_foreign_keys_without_index.md), recommendation ADD) get an index in DDL-007 — among them `provenance_load_run_fk` on `investor.investor_txn`, `folio`, `folio_holder`, `investor_version`, `nominee`, `bank_account_version`, `valuation.price` and `settlement.holding_statement` (finding all rows of one load, for a correction or a reload), `investor_txn_supersedes_fk` (finding the version that replaced a row), `execution.fill`'s link to its broker order and `valuation.valuation_result`'s link to its run. The other 262 (MEASURE) get an index only when a measured query or a parent-row check needs it: in this model parent rows are almost never deleted (DBE-003 R2, no cascades), so the index's main use is reading, and each index costs write time and space |
+| IX-3 | **Foreign keys on V3 tables have a supporting index.** The 50 foreign keys on V3 tables without one ([DBE-002-A1](DBE-002-A1_foreign_keys_without_index.md), recommendation ADD) get an index in DDL-007 — among them `provenance_load_run_fk` on `investor.investor_txn`, `folio`, `folio_holder`, `investor_version`, `nominee`, `bank_account_version`, `valuation.price` and `settlement.holding_statement` (finding all rows of one load, for a correction or a reload), `investor_txn_supersedes_fk` (finding the version that replaced a row), `execution.fill`'s link to its broker order and `valuation.valuation_result`'s link to its run, and two that today have only a partial index (`distribution.commission_line` → its run, `trading.order` → its scheme). The other 273 (MEASURE) get an index only when a measured query or a parent-row check needs it: in this model parent rows are almost never deleted (DBE-003 R2, no cascades), so the index's main use is reading, and each index costs write time and space |
 | IX-4 | **Partial indexes for open work.** Queues of open items (open orders, open breaks, unpublished events, pending approvals) use partial indexes on the open states (as built, DA-000 Ch 9) |
 | IX-5 | **GiST for "no overlap".** Exclusion constraints on validity periods use GiST (as built: 90 GiST indexes, mostly the bi-temporal tables of DA-001 BT-1 … BT-5) |
 | IX-6 | **BRIN only when measured.** A BRIN index on an append-only timestamp of a very large partition is added only when the capacity test shows a B-tree too large for its use |
@@ -158,9 +158,9 @@ Everything cached can be rebuilt from PostgreSQL and is never a source of truth 
 | Use (ADR-0017 decision 3) | Time-to-live | Also removed when |
 | --- | --- | --- |
 | Sign-in session and token-check results | Until the token expires, at most 5 minutes | The session is ended or the user is disabled (Identity event) |
-| Permission and grant look-ups | 60 seconds | A grant, role right or scope row changes (Identity event) — the TTL only limits the damage of a lost event |
+| Permission and grant look-ups | 5 seconds | A grant, role right or scope row changes (Identity event). The TTL only limits the damage of a lost event: a revoked right may be used for at most 5 seconds, the same bound the PRDs accept for a restricted-list change (NFR-PERF-003). Approvals and other decisions that need a right are checked again in PostgreSQL by the database rules (for example maker ≠ checker), never from the cache |
 | Security-master and scheme "hot sets" | 15 minutes | A new master-data or scheme version is approved (versioned event); engines never use the cache for an official figure (ADR-0017 decision 4) |
-| Restricted list | 60 seconds | Pushed on every change (NFR-PERF-003); on a cache miss or error the OMS reads PostgreSQL — never "allow" on a missing entry |
+| Restricted list | 5 seconds | Pushed on every change. NFR-PERF-003 asks for a change to be effective in every OMS session within 5 s, so even a lost push is bounded by 5 s. The cache serves screens and early warnings only: the pre-trade compliance check (FE-04, Step 21) must read the restricted list in PostgreSQL, never the cache. On a cache miss or error the OMS reads PostgreSQL — never "allow" on a missing entry |
 | Per-tenant rate-limit counters | The length of the rate window | — |
 | Fast duplicate checks in front of PostgreSQL | 24 hours | — (PostgreSQL's unique keys remain the real check, ADR-0017 decision 3) |
 
@@ -173,7 +173,7 @@ Everything cached can be rebuilt from PostgreSQL and is never a source of truth 
 | Autovacuum | Lower scale factors on frequently updated state tables (orders, breaks, settlement); insert-only tables rely on insert-triggered autovacuum | **[DES]** |
 | Read replica | Long reports and exports read the replica; NAV approval, OMS and anything that decides read the primary (DA-000 Ch 9) | **[DES]** |
 
-Monitored, each with an owner and a runbook (INF-001, Step 26): partition horizon per table (alert when below PT-6), **rows in any default partition (alert at 1)**, partitions past the online window not yet archived, replication lag to the analytics database, table and index bloat, unused indexes, long transactions and lock waits (especially during attach and detach), and the cache hit rate per use.
+Monitored, each with an owner and a runbook (INF-001, Step 26): partition horizon per table (alert when below PT-6), **rows in any default partition (alert at 1)**, partitions past the online window not yet archived, reporting-extract delay per tenant and dataset, table and index bloat, unused indexes, long transactions and lock waits (especially during attach and detach), and the cache hit rate per use.
 
 ## 9. Tests to add with DDL-007 (owner-only path)
 
@@ -183,17 +183,17 @@ Monitored, each with an owner and a runbook (INF-001, Step 26): partition horizo
 | P-2 | `platform.ensure_partitions()` creates the missing slices up to the horizon, twice without change, with bounds at 00:00 Asia/Kolkata under a session in another time zone | PT-4, PT-6 |
 | P-3 | A new slice has forced row-level security and no direct grant to application roles; no partition grants more than its parent | PT-8, P4 |
 | P-4 | Every foreign key on a V3 table has a supporting index (the ADD list of DBE-002-A1 is empty) | IX-3 |
-| P-5 | Every index of a tenant table starts with `tenant_id` | IX-1 |
+| P-5 | Every index of a table with a `tenant_id` column, other than `platform.tenant`, starts with `tenant_id` | IX-1 |
 
 ## 10. Effects on other documents
 
 | Document | Change | When |
 | --- | --- | --- |
 | DA-001 §6.1 | Add `settlement.holding_statement` (P3); point to DBE-002 for boundaries and archiving | Next DA-001 revision |
-| EA-004 §4.1 | Largest-tenant size estimate ~170 GB a year, not ~80 GB, until measured (§4.2) | Next EA-004 revision |
+| EA-004 §4.1 | Largest-tenant size estimate ~168 GB a year, not ~80 GB, until measured (§4.2) | Next EA-004 revision |
 | EA-003 G9; ADR-0017 decision 6 | Closed in design by §7 | Next EA-003 revision |
 | DBE-003 MG-6 | Exception for revisions that build indexes concurrently (IX-10) | With the first such revision |
-| DDL-007 (new file, owner-only) | `platform.partition_policy`, `platform.ensure_partitions()`, default partitions for P2, revoke partition grants (P4), the 48 ADD indexes, tests P-1 … P-5 | Next database step, after the owner merges Step 18 |
+| DDL-007 (new file, owner-only) | `platform.partition_policy`, `platform.ensure_partitions()`, default partitions for P2, revoke partition grants (P4), the 50 ADD indexes, tests P-1 … P-5 | Next database step, after the owner merges Step 18 |
 | GOV-001 §7 | Register rows DBE-002, DBE-002-A1 | This step |
 
 ## 11. Non-functional requirements

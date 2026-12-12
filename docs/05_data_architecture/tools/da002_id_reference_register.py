@@ -6,7 +6,9 @@ It reads, never writes, a PostgreSQL 16 database on which every database/ddl/*.s
 been applied in order (the test files need not have run).  It lists the same columns as
 DBT-006 R6: every `*_id` column (other than `tenant_id`) of a non-partition table in the 23
 AMC OS schemas that is in no foreign key or primary key, leaving out the 40 same-schema
-references of the DBT-006 register (DBE-003 §5.2).  Each column is given a target, a kind and
+references of the DBT-006 register (DBE-003 §5.2) — part A.  Part B adds every other `uuid`
+column in no foreign key or primary key (the `*_by` person columns, `*_ref` columns and the like;
+review STEP-19 round 1, finding 2).  Each column is given a target, a kind and
 a reconciliation method by the ordered rules in RULES below (first match wins); DA-002 §7
 explains the kinds and the methods XR-1 … XR-8.
 
@@ -78,6 +80,15 @@ EXACT = {
     ("nav.nav_validation", "waiver_approval_id"): ("workflow.approval_request", "APPROVAL"),
     ("operations.recon_break", "resolution_approval_id"): ("workflow.approval_request", "APPROVAL"),
     ("trading.block_allocation", "deviation_approval_id"): ("workflow.approval_request", "APPROVAL"),
+    # DDL-004 says "an approved correction (INT-001 IN6)"; two other investor tables point their
+    # correction_request_id at investor.service_request (review STEP-19 round 1, finding 11)
+    ("investor.investor_txn", "correction_request_id"): ("`workflow.approval_request` (\"approved correction\", DDL-004) — or `investor.service_request`, as in `investor.data_flag` and `investor.complaint`; target to be fixed with Q112", "APPROVAL"),
+    # part B (uuid columns not named *_id)
+    ("master.match_candidate", "entity_id_a"): ("record of the type in `entity_type`", "POLYMORPHIC"),
+    ("master.match_candidate", "entity_id_b"): ("record of the type in `entity_type`", "POLYMORPHIC"),
+    ("operations.exception", "dead_letter_ref"): ("`<schema>.dead_letter_event` (not built: DM-4, ADR-0020)", "CROSS_MODULE"),
+    ("investor.txn_check_result", "operations_ref"): ("Operations check or break (`operations.*`)", "CROSS_MODULE"),
+    ("distribution.commission_line", "eligible_txn_ref"): ("investor.investor_txn", "CROSS_MODULE"),
 }
 
 APPROVAL_COLUMNS = re.compile(r"^(approval_request_id|request_id|[a-z_]+_request_id)$")
@@ -116,10 +127,15 @@ def classify(table: str, col: str, tables: set[str]) -> tuple[str, str]:
     schema = table.split(".")[0]
     if (table, col) in EXACT:
         return EXACT[(table, col)]
+    if not col.endswith("_id"):            # part B
+        if col.endswith("_by"):
+            # inside identity itself a person column is a same-schema reference without a foreign key
+            return "identity.app_user", "SAME_SCHEMA" if schema == "identity" else "PERSON"
+        raise SystemExit(f"no rule for {table}.{col} (part B)")
     if APPROVAL_COLUMNS.match(col):
         return "workflow.approval_request", "APPROVAL"
     if PERSON_COLUMNS.search(col):
-        return "identity.app_user", "PERSON"
+        return "identity.app_user", "SAME_SCHEMA" if schema == "identity" else "PERSON"
     if col in POLYMORPHIC_COLUMNS:
         return "by the row's type column", "POLYMORPHIC"
     if col in NOT_A_ROW_COLUMNS:
@@ -163,14 +179,27 @@ def main() -> None:
          ORDER BY 1, 2""")
     reg = register_40()
     rows = [r for r in rows if (r[0], r[1]) not in reg]
-    out = []
+    rows_b = psql(a.psql, f"""
+        SELECT s.nspname||'.'||c.relname, a.attname, CASE WHEN a.attnotnull THEN 'NOT NULL' ELSE 'NULL' END
+          FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace s ON s.oid=c.relnamespace
+         WHERE c.relkind IN ('r','p') AND NOT c.relispartition AND s.nspname IN ({schemas})
+           AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'uuid'::regtype
+           AND a.attname NOT LIKE '%\\_id'
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid=c.oid AND k.contype IN ('f','p')
+                            AND a.attnum = ANY (k.conkey))
+         ORDER BY 1, 2""")
     counts: Counter = Counter()
     per_schema: dict[str, Counter] = {}
-    for table, col, null in rows:
-        target, kind = classify(table, col, tables)
-        counts[kind] += 1
-        per_schema.setdefault(table.split(".")[0], Counter())[kind] += 1
-        out.append((table, col, null, target, kind))
+    parts = {}
+    for part, src in (("A", rows), ("B", rows_b)):
+        out = []
+        for table, col, null in src:
+            target, kind = classify(table, col, tables)
+            counts[kind] += 1
+            per_schema.setdefault(table.split(".")[0], Counter())[kind] += 1
+            out.append((table, col, null, target, kind))
+        parts[part] = out
+    total = len(parts["A"]) + len(parts["B"])
 
     lines = [
         "---",
@@ -192,11 +221,12 @@ def main() -> None:
         "explained in [DA-002 §7](DA-002_ingestion_lineage_and_data_quality.md#7-register-of-id-references-without-a-foreign-key-dbe-003-g3). "
         "Every assignment is **[DES]**.",
         "",
-        "Columns listed: every `*_id` column (other than `tenant_id`) that is in no foreign key or primary key "
-        "— the same set DBT-006 R6 counts — without the 40 same-schema references of the DBT-006 register "
-        "(DBE-003 §5.2).",
+        "Columns listed. **Part A:** every `*_id` column (other than `tenant_id`) that is in no foreign key or "
+        "primary key — the same set DBT-006 R6 counts — without the 40 same-schema references of the DBT-006 "
+        "register (DBE-003 §5.2). **Part B:** every other `uuid` column in no foreign key or primary key — "
+        "mostly the `*_by` columns that name a person (maker, checker, closer, recorder).",
         "",
-        f"**Total: {len(out)} columns.**",
+        f"**Total: {total} columns — part A {len(parts['A'])}, part B {len(parts['B'])}.**",
         "",
         "## Counts per kind",
         "",
@@ -213,20 +243,21 @@ def main() -> None:
         if not c:
             continue
         lines.append(f"| `{s}` | " + " | ".join(str(c.get(k, 0)) for k in KINDS) + f" | {sum(c.values())} |")
-    lines += ["", "## Register", "", "| # | Table | Column | Null | Points at | Kind | Method |",
-              "| --- | --- | --- | --- | --- | --- | --- |"]
-    for i, (table, col, null, target, kind) in enumerate(out, 1):
-        if re.fullmatch(r"[a-z_]+\.[a-z_]+", target):
-            tgt = f"`{target}`"
-        elif target.startswith("settlement.trade"):
-            tgt = "`settlement.trade` (`execution.trade` after ADR-0020)"
-        else:
-            tgt = target
-        if table.endswith("_closure") and kind != "APPROVAL":
-            tgt += " *(closure key)*"
-        lines.append(f"| {i} | `{table}` | `{col}` | {null} | {tgt} | {kind} | {KINDS[kind][0]} |")
+    for part, title in (("A", "Part A — `*_id` columns (DBT-006 R6)"), ("B", "Part B — other `uuid` columns")):
+        lines += ["", f"## {title}", "", "| # | Table | Column | Null | Points at | Kind | Method |",
+                  "| --- | --- | --- | --- | --- | --- | --- |"]
+        for i, (table, col, null, target, kind) in enumerate(parts[part], 1):
+            if re.fullmatch(r"[a-z_]+\.[a-z_]+", target):
+                tgt = f"`{target}`"
+            elif target.startswith("settlement.trade"):
+                tgt = "`settlement.trade` (`execution.trade` after ADR-0020)"
+            else:
+                tgt = target
+            if part == "A" and table.endswith("_closure") and kind != "APPROVAL":
+                tgt += " *(closure key)*"
+            lines.append(f"| {part}{i} | `{table}` | `{col}` | {null} | {tgt} | {kind} | {KINDS[kind][0]} |")
     OUT.write_text("\n".join(lines) + "\n")
-    print(f"total {len(out)}")
+    print(f"total {total} (A {len(parts['A'])}, B {len(parts['B'])})")
     for k in KINDS:
         print(f"{k} {counts.get(k, 0)}")
 

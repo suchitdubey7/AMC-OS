@@ -48,7 +48,8 @@ WITH fk AS (
   SELECT c.conrelid, c.confrelid, c.conname, c.conkey, n.nspname || '.' || r.relname AS src, r.relkind
     FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid JOIN pg_namespace n ON n.oid = r.relnamespace
    WHERE c.contype = 'f' AND c.conparentid = 0),
-ix AS (SELECT indrelid, string_to_array(indkey::text, ' ')::int2[] AS k FROM pg_index)
+ix AS (SELECT indrelid, string_to_array(indkey::text, ' ')::int2[] AS k FROM pg_index
+       WHERE indpred IS NULL)  -- a partial index does not cover every row (review STEP-19 round 1, finding 7)
 SELECT src, conname,
        (SELECT string_agg(a.attname, ', ' ORDER BY array_position(fk.conkey, a.attnum))
           FROM pg_attribute a WHERE a.attrelid = fk.conrelid AND a.attnum = ANY (fk.conkey)),

@@ -11,15 +11,15 @@ related: ADR-0006; ADR-0007; DA-002 §2, §5, §8; PRD-016 FR-D16-001, FR-D16-00
 # ADR-0023 — Data pipeline orchestrator
 
 ## Status
-Draft — proposed in Step 19. Not in force until the owner (interim ARB) accepts it (owner question Q110).
+Draft — proposed in Step 19. Not in force until the owner (interim ARB) accepts it (owner question Q110 in LOOP_STATE.md).
 
 ## Context
-ADR-0007 (Draft) leaves the pipeline orchestrator open: "Airflow or Dagster chosen by ADR with DA-002 (GOV-006 Step 19, WP4), because the choice depends on the ingestion design". DA-002 now fixes that design: outside files are loaded by each module's adapter inside the operational application (INT-001), operational data reaches a separate analytics PostgreSQL database by logical replication and outbox events, dbt models build staging, curated and mart layers, a DQ runner writes `analytics.dq_result`, and every run must emit OpenLineage events (DA-002 LN-1; PRD-016 FR-D16-007 names OpenLineage). Temporal already runs the 21 business workflows (EA-007, ADR-0006).
+ADR-0007 (Draft) leaves the pipeline orchestrator open: "Airflow or Dagster chosen by ADR with DA-002 (GOV-006 Step 19, WP4), because the choice depends on the ingestion design". DA-002 now fixes that design: outside files are loaded by each module's adapter inside the operational application (INT-001), operational data reaches a separate analytics PostgreSQL database through the tenant-by-tenant reporting extract of ADR-0020 part 5 (role `amc_sys_extract`), dbt models build staging, curated and mart layers, a DQ runner writes `analytics.dq_result`, and every run must emit OpenLineage events (DA-002 LN-1; PRD-016 FR-D16-007 names OpenLineage). Temporal already runs the 21 business workflows (EA-007, ADR-0006).
 
 What the orchestrator must do: schedule per tenant and business date (DA-002 IG-7), re-run a date range after a correction (IG-6), run dbt and the DQ runner in order, record each run in `analytics.pipeline_run`, and emit OpenLineage events with dataset and column lineage — all inside a cell, with no tenant data leaving it.
 
 ## Decision
-1. **Apache Airflow 3** orchestrates data pipelines (replication catch-up checks, event loads, dbt runs, DQ runs, extracts). One Airflow deployment per cell, in the `worker`-type process role of EA-004, with one run per tenant and business date.
+1. **Apache Airflow 3** orchestrates data pipelines (reporting extracts, dbt runs, DQ runs, outbound extracts). One Airflow deployment per cell, in the `worker`-type process role of EA-004, with one run per tenant and business date, started from the tenant's schedule entry (ADR-0020 part 5); the extract steps connect as `amc_sys_extract`.
 2. **Temporal stays** the engine for business workflows (EA-007). A business workflow that needs analytics output (for example a board pack) waits for the dataset's certification state, never for an Airflow task directly.
 3. **Lineage** comes from Airflow's OpenLineage provider and from dbt through `openlineage-dbt`, sent to an OpenLineage-compatible store in the cell (product chosen in WP7).
 4. Versions are pinned at build time (WP7) to releases then current and supported; this ADR does not fix a version number.
