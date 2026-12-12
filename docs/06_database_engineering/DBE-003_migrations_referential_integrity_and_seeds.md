@@ -188,7 +188,7 @@ The 36 marked columns are the DBE-001 rule C2 list plus the two G5 found: `distr
 | G5 | Moving existing data (MG-9) is not designed: the baseline is for empty databases | Owner question **Q108** |
 | G6 | Loading a live AMC's existing schemes and history at onboarding (owner question Q91, default "the one-off data migration") is a **tenant data migration**, not a schema migration; Step 18 does not build it | Pilot migration and parallel-run plan (master prompt §19 roadmap) |
 | G7 | GOV-001 §2 has no ID prefix for seed files; seeds are named `seed_nnn_…` and governed by this document | Owner: add a prefix to GOV-001 §2 (owner-only file) if wanted |
-| G8 | The CI job `migrations` (`.github/`, owner-only) has been run only locally in pieces (socket connection, PostgreSQL 16.15, Python 3.13); its first run on GitHub failed only because `ubuntu-latest` is now Ubuntu 26.04, which has no `postgresql-client-16`; the job is pinned to `ubuntu-24.04` (Python 3.12, `postgres:16` service) | CI run of the fix commit |
+| G8 | The CI job `migrations` (`.github/`, owner-only) has been run only locally in pieces (socket connection, PostgreSQL 16.15, Python 3.13); its first run on GitHub failed only because `ubuntu-latest` is now Ubuntu 26.04, which has no `postgresql-client-16`; the job is pinned to `ubuntu-24.04` (Python 3.12, `postgres:16` service) and then passed (schema diff 3/3, seed loaded twice; run 49016026895) | Closed in Step 18 |
 | G9 | The migration approach (§2) departs from ADR-0004 | Owner (interim ARB) **must** accept or reject ADR-0022 before the approach is relied on; if rejected, the migrations are rewritten as ADR-0004 says |
 
 ## 9. Effects on other documents
