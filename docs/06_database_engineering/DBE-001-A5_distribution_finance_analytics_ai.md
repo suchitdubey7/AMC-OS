@@ -23,7 +23,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Agreement versions with each distributor *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -133,10 +133,10 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 3 | `run_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000002003 |
 | 4 | `distributor_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000000d01 |
 | 5 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
-| 6 | `our_amount` | numeric(24,4) | NOT NULL |  |  | 1000.0 |
-| 7 | `rta_amount` | numeric(24,4) | NOT NULL |  |  | 990.0 |
-| 8 | `difference` | numeric(24,4) | NOT NULL |  |  | 10.0 |
-| 9 | `tolerance_amount` | numeric(24,4) | NOT NULL |  |  | 5.0 |
+| 6 | `our_amount` | numeric(24,4) | NOT NULL |  |  | 1000.0000 |
+| 7 | `rta_amount` | numeric(24,4) | NOT NULL |  |  | 990.0000 |
+| 8 | `difference` | numeric(24,4) | NOT NULL |  |  | 10.0000 |
+| 9 | `tolerance_amount` | numeric(24,4) | NOT NULL |  |  | 5.0000 |
 | 10 | `exceeds_tolerance` | boolean | NOT NULL |  |  | True |
 | 11 | `break_id` | uuid | null |  |  | d5000000-0000-0000-0000-0000000000c5 |
 | 12 | `compared_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.027948+05:30 |
@@ -168,7 +168,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 2 | `run_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000002004 |
 | 3 | `distributor_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000000d01 |
 | 4 | `period_month` | date | NOT NULL |  |  | 2026-12-01 |
-| 5 | `amount` | numeric(24,4) | NOT NULL |  |  | -1200.0 |
+| 5 | `amount` | numeric(24,4) | NOT NULL |  |  | -1200.0000 |
 | 6 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.06265+05:30 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, run_id, distributor_id)`
@@ -441,13 +441,13 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 2 | `run_id` | uuid | NOT NULL |  |  | a1000000-0000-0000-0000-000000000001 |
 | 3 | `distributor_id` | uuid | NOT NULL |  |  | a0000000-0000-0000-0000-000000000001 |
 | 4 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
-| 5 | `aum_days` | numeric(30,4) | null |  |  | 30000000.0 |
+| 5 | `aum_days` | numeric(30,4) | null |  |  | 30000000.0000 |
 | 6 | `day_basis` | smallint | NOT NULL | `365` |  | 365 |
-| 7 | `trail_pct_pa` | numeric(9,6) | null |  |  | 0.8 |
+| 7 | `trail_pct_pa` | numeric(9,6) | null |  |  | 0.800000 |
 | 8 | `gross_commission` | numeric(24,4) | NOT NULL |  |  | 657.5342 |
-| 9 | `gst` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 10 | `tds` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 11 | `clawback` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
+| 9 | `gst` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 10 | `tds` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 11 | `clawback` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
 | 12 | `net_payable` | numeric(24,4) | NOT NULL |  |  | 657.5342 |
 | 13 | `line_id` | uuid | NOT NULL | `gen_random_uuid()` |  | 08a8f34b-f92a-4791-807a-d1b7bea6e8d9 |
 | 14 | `line_type` | text | NOT NULL |  |  | TRAIL |
@@ -489,7 +489,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 2 | `structure_code` | text | NOT NULL |  |  | STD |
 | 3 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
 | 4 | `distributor_category` | text | NOT NULL | `'*'::text` |  | * |
-| 5 | `trail_pct_pa` | numeric(9,6) | NOT NULL |  |  | 0.8 |
+| 5 | `trail_pct_pa` | numeric(9,6) | NOT NULL |  |  | 0.800000 |
 | 6 | `valid_period` | daterange | NOT NULL |  |  | [2026-01-01,) |
 | 7 | `approval_request_id` | uuid | NOT NULL |  |  | a2000000-0000-0000-0000-000000000001 |
 | 8 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:04.297848+05:30 |
@@ -549,7 +549,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Monthly run with `supersedes_run_id` *(source: DA-001 §4.20)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `period_month` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -648,7 +648,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Disputes raised by distributors *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -745,7 +745,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Distributor (ARN, entity type, validity) and empanelment state `APPLIED … TERMINATED / REJECTED` *(source: DA-001 §4.20)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `state_effective_date` |
 | Data classification | RESTRICTED_PII *(holds personal-data columns (rule C2))* |
@@ -757,7 +757,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `tenant_id` | uuid | NOT NULL |  |  | 00000000-0000-0000-0000-00000000000a |
 | 2 | `distributor_id` | uuid | NOT NULL | `gen_random_uuid()` |  | a0000000-0000-0000-0000-000000000001 |
-| 3 | `arn` | text | NOT NULL |  |  | ARN-12345 |
+| 3 | `arn` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 4 | `name` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 5 | `entity_type` | text | NOT NULL |  |  | INDIVIDUAL |
 | 6 | `empanelment_state` | text | NOT NULL | `'APPLIED'::text` |  | APPLIED |
@@ -800,9 +800,9 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 3 | `distributor_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000000d01 |
 | 4 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
 | 5 | `version_no` | integer | NOT NULL |  |  | 1 |
-| 6 | `gross_inflow_amount` | numeric(24,4) | NOT NULL |  |  | 5000.0 |
-| 7 | `gross_outflow_amount` | numeric(24,4) | NOT NULL |  |  | 2000.0 |
-| 8 | `net_flow_amount` | numeric(24,4) | NOT NULL |  |  | 3000.0 |
+| 6 | `gross_inflow_amount` | numeric(24,4) | NOT NULL |  |  | 5000.0000 |
+| 7 | `gross_outflow_amount` | numeric(24,4) | NOT NULL |  |  | 2000.0000 |
+| 8 | `net_flow_amount` | numeric(24,4) | NOT NULL |  |  | 3000.0000 |
 | 9 | `aum_amount` | numeric(26,4) | null |  |  | NULL |
 | 10 | `source_event_ref` | text | NOT NULL |  |  | evt-1 |
 | 11 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.069449+05:30 |
@@ -823,9 +823,9 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | Time model | LOG *(state history written by trigger (rule T3))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(stricter class of its parent `distribution.distributor` (rule C6))* |
 | Retention class | DISTRIBUTION_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -924,7 +924,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `tenant_id` | uuid | NOT NULL |  |  | 00000000-0000-0000-0000-00000000000a |
 | 2 | `distributor_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000000d01 |
-| 3 | `euin` | text | NOT NULL |  |  | E123456 |
+| 3 | `euin` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 4 | `valid_period` | daterange | NOT NULL |  |  | [2026-01-01,) |
 | 5 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:05.982324+05:30 |
 | 6 | `superseded_at` | timestamp with time zone | null |  |  | NULL |
@@ -953,16 +953,16 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | Time model | IO *(BT closure rows, D-76 (rule T4))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `end_date` |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(holds personal-data columns (rule C2))* |
 | Retention class | DISTRIBUTION_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (illustrative) |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `tenant_id` | uuid | NOT NULL |  |  | 11111111-1111-4111-8111-111111111111 |
 | 2 | `distributor_id` | uuid | NOT NULL |  |  | 00000000-0000-4000-8000-000000000001 |
-| 3 | `euin` | text | NOT NULL |  |  | EXAMPLE |
+| 3 | `euin` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 4 | `closure_id` | uuid | NOT NULL | `gen_random_uuid()` |  | 00000000-0000-4000-8000-000000000001 |
 | 5 | `closure_kind` | text | NOT NULL |  |  | EXAMPLE |
 | 6 | `end_date` | date | null |  |  | NULL |
@@ -1137,7 +1137,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Incentive rules (FE-09 rule set) *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1311,7 +1311,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Provenance of AMFI and RTA loads *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.20 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.20 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1348,7 +1348,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Sales forecasts and opportunities *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | RESTRICTED_PII *(holds personal-data columns (rule C2))* |
@@ -1388,9 +1388,9 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | Time model | LOG *(state history written by trigger (rule T3))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(stricter class of its parent `distribution.opportunity` (rule C6))* |
 | Retention class | DISTRIBUTION_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -1443,7 +1443,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Commission payment files, where the AMC chooses to send them, with A2 states (§3.5) *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1460,7 +1460,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `idempotency_key` | text | NOT NULL |  |  | wf-comm\|pay\|1 |
 | 6 | `client_reference` | text | NOT NULL |  |  | COMM-2026-11 |
 | 7 | `ack_deadline` | timestamp with time zone | null |  |  | NULL |
-| 8 | `total_amount` | numeric(24,4) | NOT NULL |  |  | 1160.0 |
+| 8 | `total_amount` | numeric(24,4) | NOT NULL |  |  | 1160.0000 |
 | 9 | `line_count` | integer | NOT NULL |  |  | 1 |
 | 10 | `approval_request_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-0000000000c8 |
 | 11 | `delivery_state` | text | NOT NULL | `'READY'::text` |  | ACKNOWLEDGED |
@@ -1726,7 +1726,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 4 | `distributor_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000000d01 |
 | 5 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
 | 6 | `brokerage_type` | text | NOT NULL |  |  | TRAIL |
-| 7 | `amount` | numeric(24,4) | NOT NULL |  |  | 990.0 |
+| 7 | `amount` | numeric(24,4) | NOT NULL |  |  | 990.0000 |
 | 8 | `load_run_id` | uuid | null |  |  | d5000000-0000-0000-0000-000000000101 |
 | 9 | `source_system` | text | NOT NULL | `'AMC_OS_MANUAL'::text` |  | CAMS |
 | 10 | `source_record_ref` | text | null |  |  | BRK-1 |
@@ -1748,7 +1748,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Sales forecasts and opportunities *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `horizon_start`, `horizon_end` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1819,7 +1819,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Forecast amount per month, channel, scheme and measure (gross sales, redemptions, net flows, SIP book) in one sales-forecast version; rows change only while the version is `DRAFT` *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-005 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `period_month` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1836,7 +1836,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `channel_code` | text | NOT NULL |  |  | IFA |
 | 6 | `scheme_id` | uuid | NOT NULL |  |  | 30000000-0000-0000-0000-000000000001 |
 | 7 | `measure_code` | text | NOT NULL |  |  | GROSS_SALES |
-| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 1000000.0 |
+| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 1000000.0000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, forecast_id, version_no, period_month, channel_code, scheme_id, measure_code)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, channel_code) REFERENCES distribution.channel(tenant_id, channel_code)`; `FOREIGN KEY (tenant_id, forecast_id, version_no) REFERENCES distribution.sales_forecast(tenant_id, forecast_id, version_no)`; `FOREIGN KEY (tenant_id, scheme_id) REFERENCES product.scheme(tenant_id, scheme_id)`
@@ -1911,7 +1911,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Segment rules and membership *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2010,7 +2010,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Staff incentive schemes and results (FE-09, T13) *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | VR *(state-machine trigger (rule T6); a version with a state-machine status)* |
+| Time model | VR *(state-machine trigger (rule T7); a version with a state-machine status)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `period_start`, `period_end` |
 | Data classification | RESTRICTED_PII *(fixed by a DDL check (rule C1))* |
@@ -2027,7 +2027,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `period_start` | date | NOT NULL |  |  | 2026-10-01 |
 | 6 | `period_end` | date | NOT NULL |  |  | 2026-12-31 |
 | 7 | `employee_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000005 |
-| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 25000.0 |
+| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 25000.0000 |
 | 9 | `engine_version` | text | NOT NULL |  |  | FE-09@0.1.0 |
 | 10 | `input_manifest` | jsonb | NOT NULL |  |  | {} |
 | 11 | `data_classification` | text | NOT NULL | `'RESTRICTED_PII'::text` |  | RESTRICTED_PII |
@@ -2056,9 +2056,9 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | Time model | LOG *(state history written by trigger (rule T3))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(stricter class of its parent `distribution.staff_incentive_result` (rule C6))* |
 | Retention class | DISTRIBUTION_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -2111,7 +2111,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Staff incentive schemes and results (FE-09, T13) *(source: DA-001 §4.20)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2221,11 +2221,11 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 2 | `statement_id` | uuid | NOT NULL | `gen_random_uuid()` |  | 288792a9-973d-4bfe-ba9a-2b445bf8bab7 |
 | 3 | `run_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000002003 |
 | 4 | `distributor_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000000d01 |
-| 5 | `gross_amount` | numeric(24,4) | NOT NULL |  |  | 1000.0 |
-| 6 | `gst_amount` | numeric(24,4) | NOT NULL |  |  | 180.0 |
-| 7 | `tds_amount` | numeric(24,4) | NOT NULL |  |  | 20.0 |
-| 8 | `clawback_amount` | numeric(24,4) | NOT NULL |  |  | 0.0 |
-| 9 | `net_amount` | numeric(24,4) | NOT NULL |  |  | 1160.0 |
+| 5 | `gross_amount` | numeric(24,4) | NOT NULL |  |  | 1000.0000 |
+| 6 | `gst_amount` | numeric(24,4) | NOT NULL |  |  | 180.0000 |
+| 7 | `tds_amount` | numeric(24,4) | NOT NULL |  |  | 20.0000 |
+| 8 | `clawback_amount` | numeric(24,4) | NOT NULL |  |  | 0.0000 |
+| 9 | `net_amount` | numeric(24,4) | NOT NULL |  |  | 1160.0000 |
 | 10 | `document_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-0000000000c4 |
 | 11 | `published_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.031557+05:30 |
 | 12 | `published_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000007 |
@@ -2245,7 +2245,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Allocation key versions *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2341,7 +2341,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Weight per target (cost centre or scheme) in one cost-allocation key version; fixed weights must add up to 1 when the version is submitted *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-005 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2355,7 +2355,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 2 | `key_code` | text | NOT NULL |  |  | OPS_SPLIT |
 | 3 | `version_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `target_code` | text | NOT NULL |  |  | ALPHA_LC |
-| 5 | `weight` | numeric(12,8) | NOT NULL |  |  | 0.6 |
+| 5 | `weight` | numeric(12,8) | NOT NULL |  |  | 0.60000000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, key_code, version_no, target_code)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, key_code, version_no) REFERENCES finance.allocation_key(tenant_id, key_code, version_no)`
@@ -2387,7 +2387,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `target_kind` | text | NOT NULL |  |  | SCHEME |
 | 6 | `target_code` | text | NOT NULL |  |  | ALPHA_LC |
 | 7 | `scheme_id` | uuid | null |  |  | 30000000-0000-0000-0000-000000000001 |
-| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 60000.0 |
+| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 60000.0000 |
 | 9 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.137009+05:30 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, calc_run_id, result_id)`
@@ -2419,11 +2419,11 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 4 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
 | 5 | `channel_code` | text | NOT NULL | `'*'::text` |  | * |
 | 6 | `calc_run_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000003302 |
-| 7 | `opening_aum` | numeric(26,4) | NOT NULL |  |  | 1000000000.0 |
-| 8 | `net_flows` | numeric(26,4) | NOT NULL |  |  | 25000000.0 |
-| 9 | `other_movements` | numeric(26,4) | NOT NULL | `0` |  | -1000000.0 |
-| 10 | `market_movement` | numeric(26,4) | NOT NULL |  |  | 11500000.0 |
-| 11 | `closing_aum` | numeric(26,4) | NOT NULL |  |  | 1035500000.0 |
+| 7 | `opening_aum` | numeric(26,4) | NOT NULL |  |  | 1000000000.0000 |
+| 8 | `net_flows` | numeric(26,4) | NOT NULL |  |  | 25000000.0000 |
+| 9 | `other_movements` | numeric(26,4) | NOT NULL | `0` |  | -1000000.0000 |
+| 10 | `market_movement` | numeric(26,4) | NOT NULL |  |  | 11500000.0000 |
+| 11 | `closing_aum` | numeric(26,4) | NOT NULL |  |  | 1035500000.0000 |
 | 12 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.138243+05:30 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, period_month, scheme_id, plan_id, channel_code, calc_run_id)`
@@ -2439,7 +2439,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Board packs and commentary versions *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `period_month` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2475,7 +2475,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Commentary per section of one board-pack version, with its author and whether an AI assistant drafted it; rows change only while the version is `DRAFT` *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-005 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2566,7 +2566,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Budget versions and lines *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `period_month` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2583,7 +2583,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `cost_centre_code` | text | NOT NULL |  |  | CC-OPS |
 | 6 | `account_code` | text | NOT NULL |  |  | 6100 |
 | 7 | `period_month` | date | NOT NULL |  |  | 2027-04-01 |
-| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 120000.0 |
+| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 120000.0000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, budget_id, version_no, line_no)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, budget_id, version_no) REFERENCES finance.budget_version(tenant_id, budget_id, version_no)`
@@ -2598,7 +2598,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Budget versions and lines *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2692,7 +2692,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | FE-08 calculation runs (engine run, M13): allocation, revenue and AUM bridge.  DA-001 names only finance.allocation_run; revenue_result and aum_bridge_result also carry a run, so one run table with a run kind serves all three (§11).  An ALLOCATION run names an allocation key version that is APPROVED and in force for the month when the run is requested (a missing key blocks the run, FR-D15-016); inputs never change once the run started (platform.tg_run_fixed). (NEW) -> REQUESTED -> RUNNING -> COMPLETED \| FAILED;  COMPLETED -> SUPERSEDED One COMPLETED run per kind and month.  A re-run (run_no > 1) supersedes a COMPLETED run of the same kind and month; when it completes, the old run becomes SUPERSEDED in the same transaction, and SUPERSEDED is reached only that way (review STEP-16e round 1, finding 5). *(source: comment above the table in DDL-005)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `period_month` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2807,7 +2807,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 3 | `period_month` | date | NOT NULL |  |  | 2026-11-01 |
 | 4 | `export_seq` | integer | NOT NULL |  |  | 1 |
 | 5 | `is_final` | boolean | NOT NULL |  |  | False |
-| 6 | `control_amount` | numeric(26,4) | NOT NULL |  |  | 150000.0 |
+| 6 | `control_amount` | numeric(26,4) | NOT NULL |  |  | 150000.0000 |
 | 7 | `control_record_count` | integer | NOT NULL |  |  | 2 |
 | 8 | `load_run_id` | uuid | null |  |  | d5000000-0000-0000-0000-000000003101 |
 | 9 | `source_system` | text | NOT NULL | `'AMC_OS_MANUAL'::text` |  | ERP |
@@ -2844,11 +2844,11 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 2 | `export_id` | uuid | null |  |  | d5000000-0000-0000-0000-000000003201 |
 | 3 | `period_month` | date | null |  |  | 2026-11-01 |
 | 4 | `export_seq` | integer | null |  |  | 1 |
-| 5 | `control_amount` | numeric(26,4) | null |  |  | 150000.0 |
+| 5 | `control_amount` | numeric(26,4) | null |  |  | 150000.0000 |
 | 6 | `control_record_count` | integer | null |  |  | 2 |
 | 7 | `loaded_amount` | numeric | null |  |  | 0 |
 | 8 | `loaded_record_count` | bigint | null |  |  | 0 |
-| 9 | `difference` | numeric | null |  |  | 150000.0 |
+| 9 | `difference` | numeric | null |  |  | 150000.0000 |
 
 ### `finance.expense_actual`
 
@@ -2872,7 +2872,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 4 | `export_id` | uuid | NOT NULL |  |  | d5000000-0000-0000-0000-000000003202 |
 | 5 | `account_code` | text | NOT NULL |  |  | 6100 |
 | 6 | `cost_centre_code` | text | NOT NULL |  |  | CC-OPS |
-| 7 | `amount` | numeric(24,4) | NOT NULL |  |  | 100000.0 |
+| 7 | `amount` | numeric(24,4) | NOT NULL |  |  | 100000.0000 |
 | 8 | `load_run_id` | uuid | null |  |  | d5000000-0000-0000-0000-000000003101 |
 | 9 | `source_system` | text | NOT NULL | `'AMC_OS_MANUAL'::text` |  | ERP |
 | 10 | `source_record_ref` | text | null |  |  | L1 |
@@ -2909,9 +2909,9 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 3 | `version_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `period_month` | date | NOT NULL |  |  | 2026-11-01 |
 | 5 | `driver_code` | text | NOT NULL |  |  | AUM |
-| 6 | `forecast_value` | numeric(30,10) | NOT NULL |  |  | 100.0 |
-| 7 | `actual_value` | numeric(30,10) | NOT NULL |  |  | 98.0 |
-| 8 | `error_value` | numeric(30,10) | NOT NULL |  |  | -2.0 |
+| 6 | `forecast_value` | numeric(30,10) | NOT NULL |  |  | 100.0000000000 |
+| 7 | `actual_value` | numeric(30,10) | NOT NULL |  |  | 98.0000000000 |
+| 8 | `error_value` | numeric(30,10) | NOT NULL |  |  | -2.0000000000 |
 | 9 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.178206+05:30 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, forecast_id, version_no, period_month, driver_code)`
@@ -2927,7 +2927,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Forecast versions and accuracy records *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3023,7 +3023,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Provenance of ERP loads *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.21 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.21 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3060,7 +3060,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Management period close and restatement versions (WF-040) *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `period_month` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3174,9 +3174,9 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 2 | `period_month` | date | NOT NULL |  |  | 2026-11-01 |
 | 3 | `version_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `check_code` | text | NOT NULL |  |  | OPEX_VS_ERP |
-| 5 | `our_total` | numeric(26,4) | NOT NULL |  |  | 140000.0 |
-| 6 | `source_total` | numeric(26,4) | NOT NULL |  |  | 150000.0 |
-| 7 | `difference` | numeric(26,4) | NOT NULL |  |  | -10000.0 |
+| 5 | `our_total` | numeric(26,4) | NOT NULL |  |  | 140000.0000 |
+| 6 | `source_total` | numeric(26,4) | NOT NULL |  |  | 150000.0000 |
+| 7 | `difference` | numeric(26,4) | NOT NULL |  |  | -10000.0000 |
 | 8 | `source_ref` | text | NOT NULL |  |  | EXP-2 |
 | 9 | `explanation` | text | null |  |  | 10,000 accrual posted in the ERP after export |
 | 10 | `recorded_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000001 |
@@ -3195,7 +3195,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Multi-year plans, scenarios and drivers *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3229,7 +3229,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Multi-year plans, scenarios and drivers *(source: DA-001 §4.21)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3381,7 +3381,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 3 | `scheme_id` | uuid | NOT NULL |  |  | 30000000-0000-0000-0000-000000000001 |
 | 4 | `expense_code` | text | NOT NULL |  |  | TER_EXCESS |
 | 5 | `version_no` | integer | NOT NULL |  |  | 1 |
-| 6 | `amount` | numeric(24,4) | NOT NULL |  |  | 5000.0 |
+| 6 | `amount` | numeric(24,4) | NOT NULL |  |  | 5000.0000 |
 | 7 | `reason` | text | NOT NULL |  |  | above TER cap |
 | 8 | `source_module` | text | NOT NULL |  |  | D10 |
 | 9 | `source_ref` | text | NOT NULL |  |  | acc-1 |
@@ -3404,7 +3404,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Access requests and grants to datasets *(source: DA-001 §4.22)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `expires_on` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3500,7 +3500,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Catalogue entries (description, columns, links) *(source: DA-001 §4.22)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3617,7 +3617,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `comparison_id` | uuid | null |  |  | 4866f7d5-1ed4-44ff-aab4-c141fc08b2e8 |
 | 6 | `distributor_id` | uuid | null |  |  | d5000000-0000-0000-0000-000000000d01 |
 | 7 | `plan_id` | uuid | null |  |  | 31000000-0000-0000-0000-000000000001 |
-| 8 | `difference` | numeric(24,4) | null |  |  | 10.0 |
+| 8 | `difference` | numeric(24,4) | null |  |  | 10.0000 |
 | 9 | `break_id` | uuid | null |  |  | d5000000-0000-0000-0000-0000000000c5 |
 | 10 | `break_status` | text | null |  |  | NULL |
 | 11 | `issue` | text | null |  |  | BREAK_NOT_FOUND |
@@ -3652,7 +3652,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Dataset register: owner, classification, retention class, purpose tags, licence tag *(source: DA-001 §4.22)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3691,7 +3691,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Certification state per dataset and date *(source: DA-001 §4.22)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3841,7 +3841,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Exceptions raised by failed rules, routed to the owner *(source: DA-001 §4.22)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3970,7 +3970,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Data-quality rules with severity *(source: DA-001 §4.22)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4099,7 +4099,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Governed metric definitions with certified flag *(source: DA-001 §4.22)* |
 | First created in | DDL-000 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4196,7 +4196,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | Attribute | Value |
 | --- | --- |
 | Purpose | Daily AUM materialised view behind a security-barrier view *(source: DA-001 §4.22)* |
-| First created in | — |
+| First created in | DDL-000 |
 | Time model | DER *(view (rule T1))* |
 | Tenant ownership | materialized view: no row-level security; application roles may not read it |
 | Effective date | business date: `nav_date` |
@@ -4343,7 +4343,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | The tenant's switch-on of an assistant: which released `assistant_version`, status, service identity *(source: DA-001 §4.23)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4437,7 +4437,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Anomalies flagged by the anomaly-detection models for a person to review (event `AI_ANOMALY_FLAGGED`); never changes a financial record *(source: DA-001 §4.23)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4454,7 +4454,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `domain_code` | text | NOT NULL |  |  | D13 |
 | 6 | `object_type` | text | NOT NULL |  |  | investor.flow_batch |
 | 7 | `object_ref` | text | NOT NULL |  |  | fb-1 |
-| 8 | `score` | numeric(12,8) | NOT NULL |  |  | 0.97 |
+| 8 | `score` | numeric(12,8) | NOT NULL |  |  | 0.97000000 |
 | 9 | `reason` | text | NOT NULL |  |  | unusual flow |
 | 10 | `routed_to_queue` | text | null |  |  | D13_EXCEPTIONS |
 | 11 | `state` | text | NOT NULL | `'FLAGGED'::text` |  | ROUTED |
@@ -4536,7 +4536,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Assistant definition version (model reference, prompt version, allowed tools, risk tier, content hash). Delivered with a release and copied identically into each tenant (state `DELIVERED`); usable once approved under WF-043 (D-60), which raises `ASSISTANT_VERSION_RELEASED` (DM-15) *(source: DA-001 §4.23)* |
 | First created in | DDL-005 |
-| Time model | VR *(state-machine trigger (rule T6); a version with a state-machine status)* |
+| Time model | VR *(state-machine trigger (rule T7); a version with a state-machine status)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4644,7 +4644,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Documents in the retrieval corpus with source metadata (embeddings in the separate pgvector cluster, ADR-0007) *(source: DA-001 §4.23)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `effective_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4784,7 +4784,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Evaluation suites and results (synthetic data only) *(source: DA-001 §4.23)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4949,7 +4949,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Kill-switch state per scope (all assistants, one assistant, one tool) with its change history (event `AI_KILL_SWITCH_CHANGED`) *(source: DA-001 §4.23)* |
 | First created in | DDL-005 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -5077,7 +5077,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Models, validation and monitoring records *(source: DA-001 §4.23)* |
 | First created in | DDL-005 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -5176,7 +5176,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Prompt versions *(source: DA-001 §4.23)* |
 | First created in | DDL-005 |
-| Time model | VR *(state-machine trigger (rule T6); a version with a state-machine status)* |
+| Time model | VR *(state-machine trigger (rule T7); a version with a state-machine status)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -5271,7 +5271,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Draft proposals entering normal approval, with target workflow, evidence links, expiry *(source: DA-001 §4.23)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -5440,7 +5440,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | --- | --- |
 | Purpose | Tool registry: read and draft tools registered by owning modules (EA-003 B10) *(source: DA-001 §4.23)* |
 | First created in | DDL-005 |
-| Time model | VR *(state-machine trigger (rule T6); a version with a state-machine status)* |
+| Time model | VR *(state-machine trigger (rule T7); a version with a state-machine status)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -5591,7 +5591,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `request_count` | bigint | NOT NULL |  |  | 10 |
 | 6 | `tokens_in` | bigint | NOT NULL |  |  | 1000 |
 | 7 | `tokens_out` | bigint | NOT NULL |  |  | 500 |
-| 8 | `cost_amount` | numeric(24,4) | NOT NULL |  |  | 12.5 |
+| 8 | `cost_amount` | numeric(24,4) | NOT NULL |  |  | 12.5000 |
 | 9 | `currency_code` | character(3) | NOT NULL |  |  | INR |
 | 10 | `counted_through` | timestamp with time zone | NOT NULL |  |  | 2026-12-12T20:25:06.314205+05:30 |
 | 11 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.321771+05:30 |

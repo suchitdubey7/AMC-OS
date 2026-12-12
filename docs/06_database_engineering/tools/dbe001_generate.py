@@ -17,6 +17,7 @@ for DBE-001 §6 and the completeness counts for §7 on standard output.
 from __future__ import annotations
 
 import argparse
+import decimal
 import json
 import re
 import shlex
@@ -59,7 +60,13 @@ MESSAGING_TABLES = {"platform.outbox_event", "platform.idempotency_key"}
 CELL_RECORDS = {"platform.tenant", "platform.cell", "platform.environment_release"}
 
 # ---------------------------------------------------------------- DBE-001 §4.1 personal-data columns
-PII_COLUMN = re.compile(r"(_ciphertext$|_hmac$|^pan_last4$|^email$|^display_name$|^prospect_name$|^ifsc$)")
+PII_COLUMN = re.compile(r"(_ciphertext$|_hmac$|^pan_last4$|^account_last4$|^email$|^display_name$|^external_subject$"
+                        r"|^prospect_name$|^ifsc$|^folio_number$|^euin$|^arn$|^client_ip$|^residency$"
+                        r"|^fatca_reportable$|^tax_status$)")
+# investor tables that hold no row about a person: configuration, provenance and scheme-level totals (rule C3).
+INVESTOR_NOT_PERSONAL = {"load_run", "code_map", "purpose", "flow_batch"}
+CHILD_SUFFIXES = ("_history", "_closure", "_version", "_attempt")
+CLS_ORDER = {"PUBLIC": 0, "INTERNAL": 1, "CONFIDENTIAL": 2, "RESTRICTED_PII": 3}
 # Individual distributors' and EUIN holders' names (M22): plain-text name of a distributor.
 PII_EXTRA = {("distribution", "distributor", "name")}
 
@@ -218,16 +225,16 @@ def time_model(t) -> tuple[str, str]:
     if {"tg_bt_stamp", "tg_bt_supersede"} & f:
         return "BT", "bi-temporal triggers (rule T5)"
     if "tg_vr_frozen" in f:
-        return "VR", "frozen-version trigger; its status is a state machine (rule T7)"
+        return "VR", "frozen-version trigger; its status is a state machine (rule T6)"
     if {"tg_state_machine", "tg_order_state"} & f:
-        return "SM", "state-machine trigger (rule T6)"
+        return "SM", "state-machine trigger (rule T7)"
     if {"tg_immutable", "tg_txn_fixed"} & f:
         if t["partition_key"] or re.search(r"(log|raw_message|attempt|event)$", t["name"]):
             return "LOG", "insert-only, log-shaped (rule T8)"
         return "IO", "insert-only trigger (rule T8)"
     if {"tg_parent_state_guard", "tg_config_value_draft_only"} & f:
-        return "CHILD", "rows of a parent record, changeable only while the parent is in its open state (rule T10)"
-    return "MU", "no insert-only, state or version trigger (rule T9)"
+        return "CHILD", "rows of a parent record, changeable only while the parent is in its open state (rule T9)"
+    return "MU", "no insert-only, state or version trigger (rule T10)"
 
 
 def da_code(cell: str) -> str:
@@ -245,7 +252,8 @@ def classification(t, tm: str) -> tuple[str, str]:
             return "RESTRICTED_PII", "fixed by a DDL check (rule C1)"
     if pii_columns(t):
         return "RESTRICTED_PII", "holds personal-data columns (rule C2)"
-    if t["schema"] == "investor" and has_col(t, "tenant_id") and t["name"] not in ("load_run",):
+    if (t["schema"] == "investor" and has_col(t, "tenant_id")
+            and root_of(t["name"]) not in INVESTOR_NOT_PERSONAL):
         return "RESTRICTED_PII", "investor record linked to a person (rule C3)"
     if not has_col(t, "tenant_id") and t["kind"] not in ("v", "m"):
         if f"{t['schema']}.{t['name']}" == "platform.tenant":
@@ -306,7 +314,7 @@ def example_rows(psql: str, tables) -> dict[str, dict]:
         except subprocess.CalledProcessError:
             continue
         if res:
-            out[key] = json.loads(res)
+            out[key] = json.loads(res, parse_float=decimal.Decimal)
     return out
 
 
@@ -422,6 +430,45 @@ def main() -> int:
     if missing_schema:
         raise SystemExit(f"schemas not in any annex group: {missing_schema}")
 
+    # Pass 1: each table's own classification and retention class.  Pass 2: a child table
+    # (history, closure, version, attempt) takes its parent's retention class and the stricter
+    # of the two classifications (rules C6, R5).
+    by_name = {f"{t['schema']}.{t['name']}": t for t in cat}
+    final_cls = {n: classification(t, time_model(t)[0]) for n, t in by_name.items()}
+    final_ret = {n: retention(t, time_model(t)[0]) for n, t in by_name.items()}
+
+    def parent_of(n: str) -> str | None:
+        schema, name = n.split(".", 1)
+        cur = name
+        while True:
+            for suf in CHILD_SUFFIXES + ("_business", "_delivery"):
+                if cur.endswith(suf):
+                    cur = cur[: -len(suf)]
+                    break
+            else:
+                return None
+            if f"{schema}.{cur}" in by_name and f"{schema}.{cur}" != n:
+                return f"{schema}.{cur}"
+
+    def top_parent(n: str) -> str | None:
+        p, seen = parent_of(n), set()
+        while p and parent_of(p) and p not in seen:
+            seen.add(p)
+            p = parent_of(p)
+        return p
+
+    for n, t in by_name.items():
+        if not has_col(t, "tenant_id") or not t["name"].endswith(CHILD_SUFFIXES):
+            continue
+        par = top_parent(n)
+        if par is None or not has_col(by_name[par], "tenant_id"):
+            continue
+        pc, pr = final_cls[par][0], final_ret[par][0]
+        if CLS_ORDER[pc] > CLS_ORDER[final_cls[n][0]]:
+            final_cls[n] = (pc, f"stricter class of its parent `{par}` (rule C6)")
+        if pr != final_ret[n][0]:
+            final_ret[n] = (pr, f"retention class of its parent `{par}` (rule R5)")
+
     for gid, (slug, title, schemas) in GROUPS.items():
         body: list[str] = []
         for schema in schemas:
@@ -449,8 +496,8 @@ def main() -> int:
                     else:
                         tm_note = f"; DA-001 §{da[full][2]} says {md(da[full][1])} — see DBE-001 §7"
                         counts["tm_differs"].append(f"{full}: DA-001 {' '.join(want)}, as built {tm}")
-                cls, cls_src = classification(t, tm)
-                ret, ret_src = retention(t, tm)
+                cls, cls_src = final_cls[full]
+                ret, ret_src = final_ret[full]
                 aud, aud_src = audit_rule(t, tm, cls)
                 base = base_of(t["name"])
                 if full in da:

@@ -84,7 +84,7 @@ Each entry names its source. In order of preference:
 | Source | Tables |
 | --- | --- |
 | DA-001 §4 entity catalogue | 324 |
-| Written for this document from the DDL (no other description existed) | 18 |
+| Written for this document from the DDL, because DA-001 §4 does not name the table and the DDL has no usable description (for `analytics.mv_daily_aum` and `analytics.v_daily_aum` the DDL has only a one-line technical comment) | 18 |
 | `COMMENT ON TABLE` in the DDL | 187 |
 | The comment block above `CREATE TABLE` in the DDL | 9 |
 | The table family the DDL helper built (§3.3) | 153 |
@@ -105,7 +105,7 @@ Where an entity has two state machines (business state and delivery state, for e
 
 ### 3.4 Example records
 
-The "Example" column shows one row per table, taken from the DBT fixtures (**505 tables and views**). These rows passed every constraint and trigger, so they show real, valid shapes. All fixture data is synthetic (GOV-003 §5). Columns marked as personal data are **masked** in the examples even though the fixture values are synthetic, so that the dictionary never shows a personal-data value (DA-001 M22). Encrypted and hashed values are shown only as their length. Long text and JSON values are cut at 70 characters.
+The "Example" column shows one row per table, taken from the DBT fixtures (**505 tables and views**). These rows passed every constraint and trigger, so they show real, valid shapes. All fixture data is synthetic (GOV-003 §5). Columns marked as personal data (the rule C2 name list, §4.1) are **masked** in the examples even though the fixture values are synthetic (DA-001 M22). The marking goes by column name, so a personal-data column with a name the list does not know would be shown unmasked; G5 (§8) closes this with a column-comment convention. Encrypted and hashed values are shown only as their length. Long text and JSON values are cut at 70 characters. Numbers are shown exactly as the database returns them, with their declared scale (read as decimals, never as floating point).
 
 For **186 tables and views no fixture leaves a row**. Their example column is marked "illustrative": it shows the shape (type-correct placeholder values) but is not checked against the table's triggers. Most of these are transition-table neighbours of rarely tested states, configuration lists and the views. They become fixture examples as the tests grow (§8 G3).
 
@@ -118,14 +118,15 @@ Each table gets one classification, one retention class, one audit rule and one 
 | Rule | Condition | Classification | Tables |
 | --- | --- | --- | --- |
 | C1 | The DDL itself fixes `data_classification = 'RESTRICTED_PII'` on the table | `RESTRICTED_PII` | 13 |
-| C2 | The table has a personal-data column: `*_ciphertext`, `*_hmac`, `pan_last4`, `email`, `display_name`, `prospect_name`, `ifsc`, or `distribution.distributor.name` (individual distributors, M22) | `RESTRICTED_PII` | 4 |
-| C3 | Any other tenant table in `investor` (every row there belongs to a folio or an investor, so it is personal data under the DPDP Act even without a name in it **[VAL — DPO]**) | `RESTRICTED_PII` | 43 |
+| C2 | The table has a personal-data column: `*_ciphertext`, `*_hmac`, `pan_last4`, `account_last4`, `email`, `display_name`, `external_subject` (a user's sign-in identity), `client_ip`, `prospect_name`, `ifsc`, `folio_number`, `euin`, `arn`, `residency`, `fatca_reportable`, `tax_status`, or `distribution.distributor.name` (individual distributors, M22) | `RESTRICTED_PII` | 7 |
+| C3 | Any other tenant table in `investor` whose rows are about a folio or an investor (personal data under the DPDP Act even without a name in it **[VAL — DPO]**). Not `investor.load_run` (provenance), `investor.code_map` (RTA code mapping), `investor.purpose` (the purpose list) or `investor.flow_batch` (scheme-level totals) and their history tables, which go to C5 | `RESTRICTED_PII` | 37 |
+| C6 | A history, closure, version or attempt table takes the stricter of its own classification and its parent's (for example `distribution.euin_closure`, `distribution.distributor_history`) | parent's, if stricter | 3 |
 | C4 | No tenant column: product-level lists shipped with a release (M3) and records of the cell itself | `INTERNAL` | 138 |
 | C5 | Every other tenant table, and `platform.tenant` | `CONFIDENTIAL` | 493 |
 
-Totals: `RESTRICTED_PII` 60, `CONFIDENTIAL` 493, `INTERNAL` 138, `PUBLIC` 0. No table is `PUBLIC`: even published data (a published NAV, a scheme document) sits in tables that also hold unpublished rows. Single **rows** can carry their own classification where the DDL has a `data_classification` column (the `master` versions, `documents.document`), which may be lower than the table's.
+Totals: `RESTRICTED_PII` 60 (59 tables and the view `investor.unit_balance`), `CONFIDENTIAL` 493, `INTERNAL` 138, `PUBLIC` 0. No table is `PUBLIC`: even published data (a published NAV, a scheme document) sits in tables that also hold unpublished rows. Single **rows** can carry their own classification where the DDL has a `data_classification` column (the `master` versions, `documents.document`), which may be lower than the table's.
 
-`audit.audit_event` and `audit.access_log` are `CONFIDENTIAL`, not `RESTRICTED_PII`: DA-001 M22 forbids unmasked personal data in audit images. The DBT check that proves this for every table is not written yet (§8 G4).
+`audit.audit_event` and `identity.session` are `RESTRICTED_PII` because they hold the user's IP address (`client_ip`), which is personal data of staff. `audit.access_log` is `CONFIDENTIAL`. DA-001 M22 forbids unmasked personal data in audit **images** (the before / after JSON); the DBT check that proves this is not written yet (§8 G4).
 
 ### 4.2 Retention classes (DA-001 §7, M17)
 
@@ -134,38 +135,38 @@ DA-001 §7 asks for one class per kind of record. The classes below follow the r
 | Class | Kind of record | Requirement it follows | Tables |
 | --- | --- | --- | --- |
 | `AUDIT_LOG` | Audit trail, access log, hash-chain anchors | NFR-RET-001 (PRD-001) | 3 |
-| `ACCESS_CONTROL` | Users, role grants, approval authorities, sessions, recertification | NFR-RET-001 (PRD-001) — access-control evidence | 21 |
-| `CONFIGURATION` | Tenant configuration, organisation tree, calendars, subscriptions, cell and release records | PRD-001 §11 **[VAL]** | 25 |
-| `REFERENCE_DATA` | Security master, issuers, ratings, benchmarks, counterparties, crosswalks | PRD-016 §11 **[VAL]**; vendor licence terms (INT-001 §3) | 31 |
+| `ACCESS_CONTROL` | Users, role grants, approval authorities, sessions, recertification | No retention requirement yet; treated like NFR-RET-001 (PRD-001) access logs **[DES]**, Q105 | 21 |
+| `CONFIGURATION` | Tenant configuration, organisation tree, calendars, subscriptions, cell and release records | No retention requirement yet **[DES]**, Q105 | 25 |
+| `REFERENCE_DATA` | Security master, issuers, ratings, benchmarks, counterparties, crosswalks | NFR-AUD-016 (PRD-016: master-data versions kept for the retention period); vendor licence terms (INT-001 §3) | 31 |
 | `PRODUCT_RECORD` | Schemes, plans, scheme versions and documents, fees and loads | NFR-RET-002 (PRD-002) | 23 |
-| `TRADE_RECORD` | Research, investment decisions, portfolios, orders, executions, settlements | NFR-RET-003 (PRD-006) | 100 |
-| `COMPLIANCE_RISK_RECORD` | Rules, checks, breaches, overrides, reports; risk models, runs, alerts | PRD-008, PRD-009 §11 **[VAL]** | 52 |
+| `TRADE_RECORD` | Research, investment decisions, portfolios, orders, executions, settlements | No single requirement yet: NFR-RET-003 (PRD-006) covers only raw broker messages and contract notes **[DES]**, Q105 | 100 |
+| `COMPLIANCE_RISK_RECORD` | Rules, checks, breaches, overrides, reports; risk models, runs, alerts | No retention requirement yet **[DES]**, Q105 | 52 |
 | `BOOKS_OF_ACCOUNT` | Accounting, valuation and NAV | NFR-RET-004 (PRD-010) | 51 |
-| `OPERATIONS_RECORD` | Connections, files expected, reconciliations, breaks, exceptions, day close, approvals, tasks | PRD-012 §11 **[VAL]** | 39 |
+| `OPERATIONS_RECORD` | Connections, files expected, reconciliations, breaks, exceptions, day close, approvals, tasks | PRD-012 C12 (retention periods for documents, REG-001) **[VAL]**; otherwise none yet **[DES]**, Q105 | 37 |
 | `DOCUMENT_RECORD` | Stored documents and their versions, holds and disposals — each document also carries its own class | NFR-RET-002 (PRD-002); `documents.retention_class` | 6 |
 | `INVESTOR_RECORD` | The RTA mirror: investors, folios, transactions, registrations, service requests, complaints, consents | NFR-RET-005 (PRD-013) | 55 |
 | `DISTRIBUTION_RECORD` | Distributors, registrations, rates, commission runs and lines, payments, disputes | NFR-RET-006 (PRD-014) | 52 |
-| `FINANCE_RECORD` | ERP loads, revenue and cost runs, budgets, plans, management close, board packs | PRD-015 §11 **[VAL]** | 27 |
-| `ANALYTICS_RECORD` | Metric definitions, datasets, data-quality results, certifications, lineage | NFR-RET-007 (PRD-016) | 23 |
-| `AI_RECORD` | Assistant, prompt and tool versions, sessions, messages, tool calls, retrievals, proposals | PRD-017 §11 **[VAL]** | 28 |
-| `RAW_INBOUND` | Load runs, raw broker and bank messages, inbound and outbound files | NFR-RET-008 (INT-001): kept as long as the records they support | 17 |
-| `MESSAGING` | `platform.outbox_event`, `platform.idempotency_key` | EA-007 D5: 35 days after delivery **[ASSUMPTION — Q75]**; idempotency keys until they expire | 2 |
+| `FINANCE_RECORD` | ERP loads, revenue and cost runs, budgets, plans, management close, board packs | NFR-AUD-015 (PRD-015: kept and reproducible for any past month) | 27 |
+| `ANALYTICS_RECORD` | Metric definitions, datasets, data-quality results, certifications, lineage | NFR-AUD-016 (PRD-016: pipeline logs, DQ results, metric versions kept for the retention period) | 23 |
+| `AI_RECORD` | Assistant, prompt and tool versions, sessions, messages, tool calls, retrievals, proposals | NFR-AUD-017 (PRD-017: AI session records kept for the retention period) | 28 |
+| `RAW_INBOUND` | Load runs, raw broker and bank messages, inbound and outbound files (and their history tables, R5) | NFR-RET-008 (INT-001): kept as long as the records they support; NFR-RET-003 (PRD-006) for raw broker messages; NFR-RET-007 (PRD-016) for the raw data zone | 19 |
+| `MESSAGING` | `platform.outbox_event`, `platform.idempotency_key` | EA-007 D8: 35 days after delivery **[ASSUMPTION — Q75]**; idempotency keys until they expire | 2 |
 | `PRODUCT_DEFINITION` | Lists shipped with each release (transition tables, permissions, code lists, configuration catalogue, currencies) | Kept with the release history; changed only by migration (M3) | 136 |
 
-Rules: **R1** — the class of the owning schema (as listed), unless R2–R4 apply; **R2** — a product-level list without a tenant column → `PRODUCT_DEFINITION` (except `platform.tenant`, `platform.cell`, `platform.environment_release`, which are records of the cell → `CONFIGURATION`); **R3** — the DDL-000 outbox and idempotency tables → `MESSAGING`; **R4** — load runs, raw messages and inbound / outbound file tables → `RAW_INBOUND`.
+Rules: **R1** — the class of the owning schema (as listed), unless R2–R4 apply; **R2** — a product-level list without a tenant column → `PRODUCT_DEFINITION` (except `platform.tenant`, `platform.cell`, `platform.environment_release`, which are records of the cell → `CONFIGURATION`); **R3** — the DDL-000 outbox and idempotency tables → `MESSAGING`; **R4** — load runs, raw messages and inbound / outbound file tables → `RAW_INBOUND`; **R5** — a history, closure, version or attempt table takes its parent's class (2 tables changed by R5: `operations.inbound_file_history`, `operations.file_load_history`).
 
-A state history, closure or version table always has its parent's class, because R1 goes by schema. Where two classes could apply (for example an investor complaint is both an investor record and a service record), the longer period of the two applies once REG-001 sets them **[DES]**.
+Where two classes could apply (for example an investor complaint is both an investor record and a service record), the longer period of the two applies once REG-001 sets them **[DES]** — to be checked by the DPO against the DPDP duty to erase personal data once it is no longer needed **[VAL — DPO]**.
 
 ### 4.3 Audit rule (DA-001 §7; NFR-AUD-001)
 
 | Rule | Condition | Audit rule | Meaning | Tables |
 | --- | --- | --- | --- | --- |
-| U1 | Classification `RESTRICTED_PII` | `ACCESS` | Changes as for `FULL` or `EVENT`, **and every read** is logged in `audit.access_log` | 60 |
-| U2 | Time model IO, LOG or M3, or an insert-only trigger (`platform.tg_immutable`) | `EVENT` | The row itself is the record; the database refuses update and delete | 409 |
-| U3 | Any other table | `FULL` | Before and after images through the audit write function (EA-003 B8) | 214 |
-| U4 | Views | — | A view holds no rows; its base tables are audited | 8 |
+| U1 | Classification `RESTRICTED_PII` | `ACCESS` | Changes as for `FULL` or `EVENT`, **and every read** is logged in `audit.access_log` | 60 (59 tables and the view `investor.unit_balance`, whose reads show personal data) |
+| U2 | Time model IO, LOG or M3, or an insert-only trigger (`platform.tg_immutable`) | `EVENT` | The row itself is the record; the database refuses update and delete | 407 |
+| U3 | Any other table | `FULL` | Before and after images through the audit write function (EA-003 B8) | 216 |
+| U4 | Other views (8 of the 9) | — | A view holds no rows; its base tables are audited. A view still shows a retention class: that of the records it shows | 8 |
 
-`ACCESS` on all 60 `RESTRICTED_PII` tables means every read of investor data is logged. That is the strict reading of DA-001 §7; it has a cost in log volume, so it is owner question **Q104** (§8).
+`ACCESS` on all 60 `RESTRICTED_PII` tables and views means every read of investor data, and of the audit trail itself (it holds staff IP addresses), is logged. That is the strict reading of DA-001 §7; it has a cost in log volume, so it is owner question **Q104** (§8).
 
 ### 4.4 Time model (DA-001 §3.1)
 
@@ -178,11 +179,11 @@ The code shown is the table **as built**, read from its triggers, and cross-chec
 | T3 | `_history` table written only by the state-machine trigger | `LOG` |
 | T4 | `_closure` table | `IO` |
 | T5 | Bi-temporal triggers (`tg_bt_*`), or the anchor of a bi-temporal entity whose versions are in `<entity>_version` | `BT` |
-| T7 | Frozen-version trigger (`tg_vr_frozen`); its status is also a state machine | `VR` |
-| T6 | State-machine trigger | `SM` |
+| T6 | Frozen-version trigger (`tg_vr_frozen`); its status is also a state machine | `VR` |
+| T7 | State-machine trigger | `SM` |
 | T8 | Insert-only trigger; `LOG` if partitioned by time or named as a log, otherwise `IO` (DA-001's choice between the two is kept where it names the table) | `IO` / `LOG` |
-| T10 | Rows of a parent record that change only while the parent is open (`tg_parent_state_guard`) | DA-001's code, or `MU` |
-| T9 | Anything else | `MU` |
+| T9 | Rows of a parent record that change only while the parent is open (`tg_parent_state_guard`) | DA-001's code, or `MU` |
+| T10 | Anything else | `MU` |
 
 Totals: BT 79, VR 59, SM 75, IO 148, LOG 143, MU 48, DER 9, M3 130.
 
@@ -194,7 +195,7 @@ Totals: BT 79, VR 59, SM 75, IO 148, LOG 143, MU 48, DER 9, M3 130.
 | Documented in an annex | 691 — **no undocumented table** (master prompt §21) |
 | Have a classification, retention class and audit rule (DA-001 §7 completeness check) | 691 of 691 |
 | Tenant tables with `tenant_id` and forced row-level security | all except `platform.tenant` (the tenant register itself, by design: DDL-000) |
-| Purpose from DA-001 or the DDL | 538; 153 from the table family; 0 without a purpose |
+| Purpose | 324 from DA-001, 196 from the DDL's comments, 18 written for this document from the DDL, 153 from the table family; 0 without a purpose |
 | Example from a DBT fixture | 505; 186 illustrative |
 | Time model differs from DA-001 §4 | 19 (§7.4) |
 
@@ -256,12 +257,12 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`identity.role_permission_closure`](DBE-001-A1_platform_identity_audit_master.md#identityrole_permission_closure) | table | IO | CONFIDENTIAL | ACCESS_CONTROL | EVENT | 13 | fixture |
 | [`identity.scope_attribute`](DBE-001-A1_platform_identity_audit_master.md#identityscope_attribute) | table | BT | CONFIDENTIAL | ACCESS_CONTROL | FULL | 8 | fixture |
 | [`identity.scope_attribute_closure`](DBE-001-A1_platform_identity_audit_master.md#identityscope_attribute_closure) | table | IO | CONFIDENTIAL | ACCESS_CONTROL | EVENT | 14 | fixture |
-| [`identity.session`](DBE-001-A1_platform_identity_audit_master.md#identitysession) | table | MU | CONFIDENTIAL | ACCESS_CONTROL | FULL | 8 | fixture |
+| [`identity.session`](DBE-001-A1_platform_identity_audit_master.md#identitysession) | table | MU | RESTRICTED_PII | ACCESS_CONTROL | ACCESS | 8 | fixture |
 | [`identity.user_role`](DBE-001-A1_platform_identity_audit_master.md#identityuser_role) | table | BT | CONFIDENTIAL | ACCESS_CONTROL | EVENT | 5 | fixture |
 | [`identity.user_role_version`](DBE-001-A1_platform_identity_audit_master.md#identityuser_role_version) | table | BT | CONFIDENTIAL | ACCESS_CONTROL | FULL | 8 | fixture |
 | [`identity.user_role_version_closure`](DBE-001-A1_platform_identity_audit_master.md#identityuser_role_version_closure) | table | IO | CONFIDENTIAL | ACCESS_CONTROL | EVENT | 12 | fixture |
 | [`audit.access_log`](DBE-001-A1_platform_identity_audit_master.md#auditaccess_log) | partitioned | LOG | CONFIDENTIAL | AUDIT_LOG | EVENT | 11 | fixture |
-| [`audit.audit_event`](DBE-001-A1_platform_identity_audit_master.md#auditaudit_event) | partitioned | LOG | CONFIDENTIAL | AUDIT_LOG | EVENT | 15 | fixture |
+| [`audit.audit_event`](DBE-001-A1_platform_identity_audit_master.md#auditaudit_event) | partitioned | LOG | RESTRICTED_PII | AUDIT_LOG | ACCESS | 15 | fixture |
 | [`audit.chain_anchor`](DBE-001-A1_platform_identity_audit_master.md#auditchain_anchor) | table | IO | CONFIDENTIAL | AUDIT_LOG | EVENT | 6 | illustrative |
 | [`master.benchmark`](DBE-001-A1_platform_identity_audit_master.md#masterbenchmark) | table | BT | CONFIDENTIAL | REFERENCE_DATA | EVENT | 4 | fixture |
 | [`master.benchmark_constituent`](DBE-001-A1_platform_identity_audit_master.md#masterbenchmark_constituent) | table | IO | CONFIDENTIAL | REFERENCE_DATA | EVENT | 14 | illustrative |
@@ -618,10 +619,10 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`operations.expected_file_version`](DBE-001-A4_operations_workflow_documents_investor.md#operationsexpected_file_version) | table | BT | CONFIDENTIAL | OPERATIONS_RECORD | FULL | 11 | fixture |
 | [`operations.expected_file_version_closure`](DBE-001-A4_operations_workflow_documents_investor.md#operationsexpected_file_version_closure) | table | IO | CONFIDENTIAL | OPERATIONS_RECORD | EVENT | 12 | illustrative |
 | [`operations.file_load`](DBE-001-A4_operations_workflow_documents_investor.md#operationsfile_load) | table | SM | CONFIDENTIAL | RAW_INBOUND | FULL | 10 | fixture |
-| [`operations.file_load_history`](DBE-001-A4_operations_workflow_documents_investor.md#operationsfile_load_history) | table | LOG | CONFIDENTIAL | OPERATIONS_RECORD | EVENT | 9 | fixture |
+| [`operations.file_load_history`](DBE-001-A4_operations_workflow_documents_investor.md#operationsfile_load_history) | table | LOG | CONFIDENTIAL | RAW_INBOUND | EVENT | 9 | fixture |
 | [`operations.file_load_transition`](DBE-001-A4_operations_workflow_documents_investor.md#operationsfile_load_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`operations.inbound_file`](DBE-001-A4_operations_workflow_documents_investor.md#operationsinbound_file) | table | SM | CONFIDENTIAL | RAW_INBOUND | FULL | 16 | fixture |
-| [`operations.inbound_file_history`](DBE-001-A4_operations_workflow_documents_investor.md#operationsinbound_file_history) | table | LOG | CONFIDENTIAL | OPERATIONS_RECORD | EVENT | 7 | fixture |
+| [`operations.inbound_file_history`](DBE-001-A4_operations_workflow_documents_investor.md#operationsinbound_file_history) | table | LOG | CONFIDENTIAL | RAW_INBOUND | EVENT | 7 | fixture |
 | [`operations.inbound_file_transition`](DBE-001-A4_operations_workflow_documents_investor.md#operationsinbound_file_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`operations.load_run`](DBE-001-A4_operations_workflow_documents_investor.md#operationsload_run) | table | MU | CONFIDENTIAL | RAW_INBOUND | FULL | 13 | illustrative |
 | [`operations.outbound_file`](DBE-001-A4_operations_workflow_documents_investor.md#operationsoutbound_file) | table | IO | CONFIDENTIAL | RAW_INBOUND | EVENT | 12 | fixture |
@@ -659,8 +660,8 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`investor.bank_account`](DBE-001-A4_operations_workflow_documents_investor.md#investorbank_account) | table | BT | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 11 | fixture |
 | [`investor.bank_account_version`](DBE-001-A4_operations_workflow_documents_investor.md#investorbank_account_version) | table | BT | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 20 | fixture |
 | [`investor.bank_account_version_closure`](DBE-001-A4_operations_workflow_documents_investor.md#investorbank_account_version_closure) | table | IO | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 12 | illustrative |
-| [`investor.code_map`](DBE-001-A4_operations_workflow_documents_investor.md#investorcode_map) | table | VR | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 12 | fixture |
-| [`investor.code_map_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorcode_map_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 10 | fixture |
+| [`investor.code_map`](DBE-001-A4_operations_workflow_documents_investor.md#investorcode_map) | table | VR | CONFIDENTIAL | INVESTOR_RECORD | FULL | 12 | fixture |
+| [`investor.code_map_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorcode_map_history) | table | LOG | CONFIDENTIAL | INVESTOR_RECORD | EVENT | 10 | fixture |
 | [`investor.code_map_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investorcode_map_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`investor.communication`](DBE-001-A4_operations_workflow_documents_investor.md#investorcommunication) | table | SM | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 19 | fixture |
 | [`investor.communication_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorcommunication_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 7 | fixture |
@@ -677,8 +678,8 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`investor.data_flag_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investordata_flag_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`investor.external_identifier`](DBE-001-A4_operations_workflow_documents_investor.md#investorexternal_identifier) | table | BT | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 16 | illustrative |
 | [`investor.external_identifier_closure`](DBE-001-A4_operations_workflow_documents_investor.md#investorexternal_identifier_closure) | table | IO | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 12 | illustrative |
-| [`investor.flow_batch`](DBE-001-A4_operations_workflow_documents_investor.md#investorflow_batch) | table | SM | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 16 | illustrative |
-| [`investor.flow_batch_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorflow_batch_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 7 | illustrative |
+| [`investor.flow_batch`](DBE-001-A4_operations_workflow_documents_investor.md#investorflow_batch) | table | SM | CONFIDENTIAL | INVESTOR_RECORD | FULL | 16 | illustrative |
+| [`investor.flow_batch_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorflow_batch_history) | table | LOG | CONFIDENTIAL | INVESTOR_RECORD | EVENT | 7 | illustrative |
 | [`investor.flow_batch_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investorflow_batch_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`investor.folio`](DBE-001-A4_operations_workflow_documents_investor.md#investorfolio) | table | MU | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 16 | fixture |
 | [`investor.folio_holder`](DBE-001-A4_operations_workflow_documents_investor.md#investorfolio_holder) | table | BT | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 14 | illustrative |
@@ -703,8 +704,8 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`investor.platform_file_business_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_business_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`investor.platform_file_delivery_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_delivery_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 7 | fixture |
 | [`investor.platform_file_delivery_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_delivery_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
-| [`investor.purpose`](DBE-001-A4_operations_workflow_documents_investor.md#investorpurpose) | table | VR | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 12 | fixture |
-| [`investor.purpose_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorpurpose_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 8 | fixture |
+| [`investor.purpose`](DBE-001-A4_operations_workflow_documents_investor.md#investorpurpose) | table | VR | CONFIDENTIAL | INVESTOR_RECORD | FULL | 12 | fixture |
+| [`investor.purpose_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorpurpose_history) | table | LOG | CONFIDENTIAL | INVESTOR_RECORD | EVENT | 8 | fixture |
 | [`investor.purpose_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investorpurpose_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`investor.rights_request`](DBE-001-A4_operations_workflow_documents_investor.md#investorrights_request) | table | SM | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 14 | fixture |
 | [`investor.rights_request_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorrights_request_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 7 | fixture |
@@ -750,11 +751,11 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`distribution.dispute_transition`](DBE-001-A5_distribution_finance_analytics_ai.md#distributiondispute_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`distribution.distributor`](DBE-001-A5_distribution_finance_analytics_ai.md#distributiondistributor) | table | SM | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 16 | fixture |
 | [`distribution.distributor_flow`](DBE-001-A5_distribution_finance_analytics_ai.md#distributiondistributor_flow) | table | IO | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 11 | fixture |
-| [`distribution.distributor_history`](DBE-001-A5_distribution_finance_analytics_ai.md#distributiondistributor_history) | table | LOG | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 7 | fixture |
+| [`distribution.distributor_history`](DBE-001-A5_distribution_finance_analytics_ai.md#distributiondistributor_history) | table | LOG | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 7 | fixture |
 | [`distribution.distributor_transition`](DBE-001-A5_distribution_finance_analytics_ai.md#distributiondistributor_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`distribution.due_diligence_review`](DBE-001-A5_distribution_finance_analytics_ai.md#distributiondue_diligence_review) | table | IO | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 10 | fixture |
 | [`distribution.euin`](DBE-001-A5_distribution_finance_analytics_ai.md#distributioneuin) | table | BT | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 14 | fixture |
-| [`distribution.euin_closure`](DBE-001-A5_distribution_finance_analytics_ai.md#distributioneuin_closure) | table | IO | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 13 | illustrative |
+| [`distribution.euin_closure`](DBE-001-A5_distribution_finance_analytics_ai.md#distributioneuin_closure) | table | IO | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 13 | illustrative |
 | [`distribution.external_identifier`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionexternal_identifier) | table | BT | CONFIDENTIAL | DISTRIBUTION_RECORD | FULL | 16 | fixture |
 | [`distribution.external_identifier_closure`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionexternal_identifier_closure) | table | IO | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 12 | illustrative |
 | [`distribution.hierarchy_link`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionhierarchy_link) | table | BT | CONFIDENTIAL | DISTRIBUTION_RECORD | FULL | 7 | fixture |
@@ -766,7 +767,7 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`distribution.kyd_record_closure`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionkyd_record_closure) | table | IO | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 12 | illustrative |
 | [`distribution.load_run`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionload_run) | table | MU | CONFIDENTIAL | RAW_INBOUND | FULL | 13 | fixture |
 | [`distribution.opportunity`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionopportunity) | table | SM | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 13 | fixture |
-| [`distribution.opportunity_history`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionopportunity_history) | table | LOG | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 7 | fixture |
+| [`distribution.opportunity_history`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionopportunity_history) | table | LOG | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 7 | fixture |
 | [`distribution.opportunity_transition`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionopportunity_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`distribution.payment_file`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionpayment_file) | table | SM | CONFIDENTIAL | DISTRIBUTION_RECORD | FULL | 18 | fixture |
 | [`distribution.payment_file_attempt`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionpayment_file_attempt) | table | LOG | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 10 | illustrative |
@@ -786,7 +787,7 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`distribution.segment_rule_history`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionsegment_rule_history) | table | LOG | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 8 | illustrative |
 | [`distribution.segment_rule_transition`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionsegment_rule_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`distribution.staff_incentive_result`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionstaff_incentive_result) | table | VR | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 19 | fixture |
-| [`distribution.staff_incentive_result_history`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionstaff_incentive_result_history) | table | LOG | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 7 | fixture |
+| [`distribution.staff_incentive_result_history`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionstaff_incentive_result_history) | table | LOG | RESTRICTED_PII | DISTRIBUTION_RECORD | ACCESS | 7 | fixture |
 | [`distribution.staff_incentive_result_transition`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionstaff_incentive_result_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`distribution.staff_incentive_scheme`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionstaff_incentive_scheme) | table | VR | CONFIDENTIAL | DISTRIBUTION_RECORD | FULL | 13 | fixture |
 | [`distribution.staff_incentive_scheme_history`](DBE-001-A5_distribution_finance_analytics_ai.md#distributionstaff_incentive_scheme_history) | table | LOG | CONFIDENTIAL | DISTRIBUTION_RECORD | EVENT | 8 | fixture |
@@ -947,14 +948,15 @@ For 19 tables the code read from the built triggers differs from DA-001 §4. The
 | # | Gap | Closed by |
 | --- | --- | --- |
 | G1 | Retention **periods** for all 18 classes | REG-001 (Step 25) **[VAL]** |
-| G2 | Whether every read of investor-linked tables is logged (`ACCESS` on all 60 `RESTRICTED_PII` tables, rule U1 with C3) | Owner question **Q104** |
+| G2 | Whether every read of `RESTRICTED_PII` tables is logged (`ACCESS` on all 60, rule U1 with C2, C3, C6), including the audit trail and the 37 investor tables that hold no name | Owner question **Q104** |
 | G3 | 186 tables and views have only an illustrative example | Later DBT tests; the generator picks fixtures up automatically |
 | G4 | No DBT check yet proves that audit images, event payloads and AI logs hold no unmasked personal data (DA-001 M22) | Step 18 (referential-integrity and data tests) |
-| G5 | The personal-data column patterns of rule C2 are names, not a scan of values; a new personal-data column with another name would be missed | Add a `COMMENT ON COLUMN … 'PII'` convention in the Step 18 migrations and let the generator read it **[DES]** |
+| G5 | The personal-data column list of rule C2 goes by column name, not a scan of values; a personal-data column with a name not on the list would be missed and its example shown unmasked | Add a `COMMENT ON COLUMN … 'PII'` convention in the Step 18 migrations and let the generator read it **[DES]** |
 | G6 | Index strategy, partition plan and capacity | DBE-002 (Step 19) |
 | G7 | JSON Schemas of the INT-001 canonical families (DA-001 §10 G6) | Owner: `contracts/schemas/` is owner-only; the column lists they need are now in the annexes |
 | G8 | The retention-class list (§4.2) is a proposal | Owner question **Q105** |
 | G9 | Corporate distributors are classed with individual ones (`distribution.distributor`, rule C2) because one table holds both | Accept the over-classification **[DES]**, or split the name column by distributor type in a later migration |
+| G10 | The annex ID form `DBE-001-A1` … `A5` is not defined in GOV-001 §2 (review STEP-17 round 1, finding 7) | Owner: add an annex-suffix rule to GOV-001 §2 (owner-only file) |
 
 ## 9. Effects on other documents
 
@@ -968,7 +970,7 @@ For 19 tables the code read from the built triggers differs from DA-001 §4. The
 
 ## 10. Non-functional requirements
 
-No new NFR is proposed. The rules apply existing ones: NFR-RET-001 … NFR-RET-008 (retention classes), NFR-AUD-001 (audit rules), NFR-PRIV-001, NFR-PRIV-002 and NFR-PRIV-004 (personal data).
+No new NFR is proposed. The rules apply existing ones: NFR-RET-001 … NFR-RET-008 and NFR-AUD-015 … NFR-AUD-017 (retention classes), NFR-AUD-001 (audit rules), NFR-PRIV-001, NFR-PRIV-002 and NFR-PRIV-004 (personal data).
 
 ## Sources
 
@@ -977,5 +979,5 @@ All internal to this repository; no external facts are used.
 - Master build prompt §7 "Required database documentation", §14 Stage C, §21.
 - [DA-001](../05_data_architecture/DA-001_canonical_enterprise_data_model.md) §1 (M2, M3, M17, M19, M22), §3.1, §4, §7, §10, §11.
 - DDL-000 … DDL-005 and DBT-000 … DBT-005 in `database/` (run locally on PostgreSQL 16.15 on 12 Dec 2026).
-- [PRD-016](../03_product_requirements/PRD-016_enterprise_data_platform.md) FR-D16-008, NFR-RET-007, NFR-PRIV-004; [PRD-001](../03_product_requirements/PRD-001_platform_administration.md) NFR-RET-001; [PRD-002](../03_product_requirements/PRD-002_product_and_scheme_management.md) NFR-RET-002; [PRD-006](../03_product_requirements/PRD-006_trading_and_execution.md) NFR-RET-003; [PRD-010](../03_product_requirements/PRD-010_fund_accounting.md) NFR-RET-004; [PRD-013](../03_product_requirements/PRD-013_investor_management.md) NFR-RET-005, NFR-PRIV-002; [PRD-014](../03_product_requirements/PRD-014_distribution_management.md) NFR-RET-006; [INT-001](../07_api_and_integrations/INT-001_integration_architecture.md) NFR-RET-008.
-- [EA-007](../04_enterprise_architecture/EA-007_event_architecture_and_process_workflows.md) D5 (event keeping, Q75).
+- [PRD-016](../03_product_requirements/PRD-016_enterprise_data_platform.md) FR-D16-008, NFR-RET-007, NFR-AUD-016, NFR-PRIV-004; [PRD-015](../03_product_requirements/PRD-015_finance_and_management_reporting.md) NFR-AUD-015; [PRD-017](../03_product_requirements/PRD-017_ai_and_decision_intelligence.md) NFR-AUD-017; [PRD-012](../03_product_requirements/PRD-012_fund_operations.md) C12; [PRD-001](../03_product_requirements/PRD-001_platform_administration.md) NFR-RET-001; [PRD-002](../03_product_requirements/PRD-002_product_and_scheme_management.md) NFR-RET-002; [PRD-006](../03_product_requirements/PRD-006_trading_and_execution.md) NFR-RET-003; [PRD-010](../03_product_requirements/PRD-010_fund_accounting.md) NFR-RET-004; [PRD-013](../03_product_requirements/PRD-013_investor_management.md) NFR-RET-005, NFR-PRIV-002; [PRD-014](../03_product_requirements/PRD-014_distribution_management.md) NFR-RET-006; [INT-001](../07_api_and_integrations/INT-001_integration_architecture.md) NFR-RET-008.
+- [EA-007](../04_enterprise_architecture/EA-007_event_architecture_and_process_workflows.md) D8 (event keeping, Q75).

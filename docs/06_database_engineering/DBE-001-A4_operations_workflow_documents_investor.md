@@ -56,7 +56,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Checklist definitions and each day-close record *(source: DA-001 §4.16)* |
 | First created in | DDL-004 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -149,7 +149,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Items of one checklist-definition version: code, description, owning department, whether critical; rows change only while the version is `DRAFT` *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-004 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -357,7 +357,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Checklist definitions and each day-close record *(source: DA-001 §4.16)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -419,7 +419,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Status of each checklist item in one business day's close (`OPEN`, `DONE`, or `CARRIED` with an exception); rows change only while the day close is `IN_PROGRESS` *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-004 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -477,7 +477,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Operational day plan per business date *(source: DA-001 §4.16)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -569,7 +569,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Operations exception queue item (incl. dead letters raised by any module, EA-007 D6) *(source: DA-001 §4.16)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date`, `carried_to_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -804,7 +804,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Which modules are loading a file (review STEP-16d round 1, finding 2).  Every module that loads rows from an inbound file (DA-001 §3.3: master, product, execution, settlement, compliance, accounting, valuation, nav, operations, investor, ...) registers its load here through the Operations module's interface when it starts and records the end when its own load run finishes, so the file register never reads another module's load_run table (EA-003 B2).  A load is registered only while the file is PARSED (the file row is read FOR SHARE, so the move to LOADED waits for it); module and load run never change; STARTED -> FINISHED \| FAILED.  Whether the module's own load run really finished is the module's record; a difference is found by reconciliation, not by this table [DES]. *(source: comment above the table in DDL-004)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -842,7 +842,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
-| Retention class | OPERATIONS_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
+| Retention class | RAW_INBOUND — period **[VAL — REG-001]** *(retention class of its parent `operations.file_load` (rule R5))* |
 | Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
 | Partitioning | not partitioned |
 
@@ -898,7 +898,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Inbound file register with hash and duplicate key (§3.3) *(source: DA-001 §4.16)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -942,7 +942,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
-| Retention class | OPERATIONS_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
+| Retention class | RAW_INBOUND — period **[VAL — REG-001]** *(retention class of its parent `operations.inbound_file` (rule R5))* |
 | Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
 | Partitioning | not partitioned |
 
@@ -996,7 +996,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Provenance of corporate-action and statement loads *(source: DA-001 §4.16)* |
 | First created in | DDL-004 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.16 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.16 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1071,7 +1071,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Breaks with states; write-off needs approval *(source: DA-001 §4.16)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1086,9 +1086,9 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 3 | `recon_run_id` | uuid | NOT NULL |  |  | d4000000-0000-0000-0000-000000003501 |
 | 4 | `break_type` | text | NOT NULL |  |  | QTY_MISMATCH |
 | 5 | `business_key` | text | NOT NULL |  |  | INE000B01011 |
-| 6 | `our_value` | numeric(26,6) | null |  |  | 100.0 |
-| 7 | `their_value` | numeric(26,6) | null |  |  | 90.0 |
-| 8 | `difference` | numeric(26,6) | null | `(our_value - their_value)` |  | 10.0 |
+| 6 | `our_value` | numeric(26,6) | null |  |  | 100.000000 |
+| 7 | `their_value` | numeric(26,6) | null |  |  | 90.000000 |
+| 8 | `difference` | numeric(26,6) | null | `(our_value - their_value)` |  | 10.000000 |
 | 9 | `status` | text | NOT NULL | `'OPEN'::text` |  | WRITTEN_OFF |
 | 10 | `owner_user_id` | uuid | null |  |  | 10000000-0000-0000-0000-000000000001 |
 | 11 | `resolution_approval_id` | uuid | null |  |  | d4000000-0000-0000-0000-0000000000a7 |
@@ -1174,7 +1174,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Reconciliation definitions and match rule sets, versioned; types incl. `ENTITLEMENT` and `BROKER_STATEMENT` (DM-23) *(source: DA-001 §4.16)* |
 | First created in | DDL-004 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1286,8 +1286,8 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 4 | `business_key` | text | NOT NULL |  |  | INE000A01011 |
 | 5 | `our_item_ref` | text | NOT NULL |  |  | pos-1 |
 | 6 | `their_item_ref` | text | NOT NULL |  |  | cust-1 |
-| 7 | `our_value` | numeric(26,6) | null |  |  | 100.0 |
-| 8 | `their_value` | numeric(26,6) | null |  |  | 100.0 |
+| 7 | `our_value` | numeric(26,6) | null |  |  | 100.000000 |
+| 8 | `their_value` | numeric(26,6) | null |  |  | 100.000000 |
 | 9 | `matched_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:05.687172+05:30 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, recon_run_id, match_id)`
@@ -1303,7 +1303,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | One run of a definition version *(source: DA-001 §4.16)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1402,7 +1402,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Approval-chain definitions (how many approvers, which authority) — process workflow definitions are **not** here (EA-003 §3.3) *(source: DA-001 §4.17)* |
 | First created in | DDL-004 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1531,7 +1531,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | One approval request for an object and version *(source: DA-001 §4.17)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1728,7 +1728,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Human tasks and inbox items (incl. human-task channels, §3.5) *(source: DA-001 §4.17)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1904,7 +1904,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Legal holds that stop disposal *(source: DA-001 §4.18)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2002,7 +2002,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Retention classes with period reference to REG-001 **[VAL]** *(source: DA-001 §4.18)* |
 | First created in | DDL-004 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2152,7 +2152,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 6 | `superseded_at` | timestamp with time zone | null |  |  | NULL |
 | 7 | `account_number_ciphertext` | bytea | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 8 | `account_hmac` | bytea | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
-| 9 | `account_last4` | character(4) | NOT NULL |  |  | 6789 |
+| 9 | `account_last4` | character(4) | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 10 | `ifsc` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 11 | `account_type` | text | NOT NULL |  |  | SAVINGS |
 | 12 | `is_default_payout` | boolean | NOT NULL |  |  | True |
@@ -2216,12 +2216,12 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Versioned map from each RTA's transaction type and status codes to the canonical values (DA-000 §8.1) *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | FULL *(changeable row: before / after images (rule U3))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -2255,9 +2255,9 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Time model | LOG *(state history written by trigger (rule T3))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -2313,7 +2313,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Messages sent to investors and delivery status (INT-018) *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
@@ -2414,7 +2414,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Complaints with SCORES or ODR references *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `scores_atr_uploaded_on`, `scores_closed_on` |
 | Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
@@ -2657,7 +2657,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | A flag on an investor, folio or transaction record that a check or a person raised, until the RTA corrects the record (D-53; event `INVESTOR_DATA_FLAGGED`) *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `txn_date` |
 | Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
@@ -2836,12 +2836,12 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Daily flows per scheme and plan from the RTA feeds, provisional then final (events `INVESTOR_FLOWS_PROVISIONAL`, `INVESTOR_FLOWS_FINAL`) *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | FULL *(changeable row: before / after images (rule U3))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (illustrative) |
@@ -2881,9 +2881,9 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Time model | LOG *(state history written by trigger (rule T3))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (illustrative) |
@@ -2938,7 +2938,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Folio, primary investor, holding mode, status *(source: DA-001 §4.19)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | RESTRICTED_PII *(fixed by a DDL check (rule C1))* |
@@ -2950,7 +2950,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `tenant_id` | uuid | NOT NULL |  |  | 00000000-0000-0000-0000-00000000000a |
 | 2 | `folio_id` | uuid | NOT NULL | `gen_random_uuid()` |  | d4000000-0000-0000-0000-000000000301 |
-| 3 | `folio_number` | text | NOT NULL |  |  | F-1001 |
+| 3 | `folio_number` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 4 | `primary_investor_id` | uuid | NOT NULL |  |  | d4000000-0000-0000-0000-000000000201 |
 | 5 | `holding_mode` | text | NOT NULL |  |  | SINGLE |
 | 6 | `status` | text | NOT NULL | `'ACTIVE'::text` |  | ACTIVE |
@@ -3152,16 +3152,16 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 6 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
 | 7 | `txn_type` | text | NOT NULL |  |  | PURCHASE |
 | 8 | `channel` | text | null |  |  | NULL |
-| 9 | `arn` | text | null |  |  | NULL |
-| 10 | `euin` | text | null |  |  | NULL |
+| 9 | `arn` | text | null |  | yes | (masked: personal data, DA-001 M22) |
+| 10 | `euin` | text | null |  | yes | (masked: personal data, DA-001 M22) |
 | 11 | `received_at` | timestamp with time zone | NOT NULL |  |  | 2026-12-12T20:25:05.737407+05:30 |
-| 12 | `gross_amount` | numeric(24,4) | null |  |  | 10000.0 |
-| 13 | `stamp_duty` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 14 | `exit_load` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 15 | `tds` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 16 | `net_amount` | numeric(24,4) | null |  |  | 9999.5 |
-| 17 | `applicable_nav` | numeric(20,6) | null |  |  | 100.25 |
-| 18 | `units` | numeric(24,6) | null |  |  | 99.7456 |
+| 12 | `gross_amount` | numeric(24,4) | null |  |  | 10000.0000 |
+| 13 | `stamp_duty` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 14 | `exit_load` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 15 | `tds` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 16 | `net_amount` | numeric(24,4) | null |  |  | 9999.5000 |
+| 17 | `applicable_nav` | numeric(20,6) | null |  |  | 100.250000 |
+| 18 | `units` | numeric(24,6) | null |  |  | 99.745600 |
 | 19 | `reverses_txn_id` | uuid | null |  |  | NULL |
 | 20 | `linked_txn_id` | uuid | null |  |  | NULL |
 | 21 | `loaded_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:05.740767+05:30 |
@@ -3218,12 +3218,12 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 7 | `name_ciphertext` | bytea | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 8 | `birth_or_incorporation_ciphertext` | bytea | null |  | yes | (masked: personal data, DA-001 M22) |
 | 9 | `contact_ciphertext` | bytea | null |  | yes | (masked: personal data, DA-001 M22) |
-| 10 | `tax_status` | text | NOT NULL |  |  | RESIDENT_INDIVIDUAL |
-| 11 | `residency` | text | NOT NULL |  |  | RESIDENT |
+| 10 | `tax_status` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
+| 11 | `residency` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 12 | `kyc_status` | text | NOT NULL |  |  | VALIDATED |
 | 13 | `kyc_source` | text | null |  |  | NULL |
 | 14 | `ckyc_number_ciphertext` | bytea | null |  | yes | (masked: personal data, DA-001 M22) |
-| 15 | `fatca_reportable` | boolean | null |  |  | NULL |
+| 15 | `fatca_reportable` | boolean | null |  | yes | (masked: personal data, DA-001 M22) |
 | 16 | `load_run_id` | uuid | null |  |  | d4000000-0000-0000-0000-000000000101 |
 | 17 | `source_system` | text | NOT NULL | `'AMC_OS_MANUAL'::text` |  | CAMS |
 | 18 | `source_record_ref` | text | null |  |  | INV-1 |
@@ -3283,7 +3283,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Provenance of RTA feed loads with control totals (§3.3) *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.19 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.19 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3321,7 +3321,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Payment mandates (for example for SIPs) *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `valid_from`, `valid_to` |
 | Data classification | RESTRICTED_PII *(fixed by a DDL check (rule C1))* |
@@ -3509,7 +3509,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Payout due date, status history and bank confirmation, separate from the transaction (DM-13) *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `txn_date`, `due_date`, `paid_on` |
 | Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
@@ -3525,7 +3525,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 4 | `txn_date` | date | NOT NULL |  |  | 2026-12-01 |
 | 5 | `txn_id` | uuid | NOT NULL |  |  | d4000000-0000-0000-0000-000000005003 |
 | 6 | `folio_id` | uuid | NOT NULL |  |  | d4000000-0000-0000-0000-000000000301 |
-| 7 | `amount` | numeric(24,4) | NOT NULL |  |  | 5000.0 |
+| 7 | `amount` | numeric(24,4) | NOT NULL |  |  | 5000.0000 |
 | 8 | `due_date` | date | NOT NULL |  |  | 2026-12-04 |
 | 9 | `state` | text | NOT NULL | `'DUE'::text` |  | PAYOUT_INITIATED |
 | 10 | `status_load_run_id` | uuid | null |  |  | d4000000-0000-0000-0000-000000000101 |
@@ -3607,7 +3607,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Files to MF platforms only where the AMC sends them (§3.5; default: the RTA sends) *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
@@ -3802,12 +3802,12 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Purpose register for personal data *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | FULL *(changeable row: before / after images (rule U3))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -3841,9 +3841,9 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Time model | LOG *(state history written by trigger (rule T3))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -3897,7 +3897,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Data-principal rights requests and their deadlines *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
@@ -3993,7 +3993,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | Service requests with status *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
@@ -4091,7 +4091,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | SIP registrations *(source: DA-001 §4.19)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `start_date`, `end_date` |
 | Data classification | RESTRICTED_PII *(fixed by a DDL check (rule C1))* |
@@ -4112,7 +4112,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 9 | `mandate_ref` | text | NOT NULL |  |  | EXAMPLE |
 | 10 | `consecutive_failures` | smallint | NOT NULL | `0` |  | 1 |
 | 11 | `status` | text | NOT NULL | `'ACTIVE'::text` |  | EXAMPLE |
-| 12 | `arn` | text | null |  |  | NULL |
+| 12 | `arn` | text | null |  | yes | (masked: personal data, DA-001 M22) |
 | 13 | `mandate_id` | uuid | null |  |  | NULL |
 | 14 | `created_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-11-30T10:00:00+00:00 |
 | 15 | `updated_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-11-30T10:00:00+00:00 |
@@ -4200,7 +4200,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | STP and SWP registrations *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `start_date`, `end_date` |
 | Data classification | RESTRICTED_PII *(fixed by a DDL check (rule C1))* |
@@ -4308,7 +4308,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | --- | --- |
 | Purpose | STP and SWP registrations *(source: DA-001 §4.19)* |
 | First created in | DDL-004 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `start_date`, `end_date` |
 | Data classification | RESTRICTED_PII *(fixed by a DDL check (rule C1))* |
@@ -4431,8 +4431,8 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 3 | `txn_id` | uuid | NOT NULL |  |  | d4000000-0000-0000-0000-000000005002 |
 | 4 | `check_code` | text | NOT NULL |  |  | UNITS |
 | 5 | `outcome` | text | NOT NULL |  |  | MATCHED |
-| 6 | `expected_value` | numeric(26,6) | null |  |  | 99.7456 |
-| 7 | `actual_value` | numeric(26,6) | null |  |  | 99.7456 |
+| 6 | `expected_value` | numeric(26,6) | null |  |  | 99.745600 |
+| 7 | `actual_value` | numeric(26,6) | null |  |  | 99.745600 |
 | 8 | `engine_version` | text | NOT NULL |  |  | FE-07@0.1.0 |
 | 9 | `rule_set_ref` | text | NOT NULL |  |  | RS-1 |
 | 10 | `operations_ref` | uuid | null |  |  | NULL |
@@ -4529,7 +4529,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 1 | `tenant_id` | uuid | null |  |  | 00000000-0000-0000-0000-00000000000a |
 | 2 | `folio_id` | uuid | null |  |  | d4000000-0000-0000-0000-000000000301 |
 | 3 | `plan_id` | uuid | null |  |  | 31000000-0000-0000-0000-000000000001 |
-| 4 | `units` | numeric | null |  |  | 99.7456 |
+| 4 | `units` | numeric | null |  |  | 99.745600 |
 
 ### `investor.unit_lot`
 
@@ -4554,8 +4554,8 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 5 | `txn_date` | date | NOT NULL |  |  | 2026-12-01 |
 | 6 | `txn_id` | uuid | NOT NULL |  |  | d4000000-0000-0000-0000-000000005002 |
 | 7 | `lot_date` | date | NOT NULL |  |  | 2026-12-01 |
-| 8 | `units` | numeric(24,6) | NOT NULL |  |  | 99.7456 |
-| 9 | `cost_amount` | numeric(24,4) | NOT NULL |  |  | 9999.5 |
+| 8 | `units` | numeric(24,6) | NOT NULL |  |  | 99.745600 |
+| 9 | `cost_amount` | numeric(24,4) | NOT NULL |  |  | 9999.5000 |
 | 10 | `engine_version` | text | NOT NULL |  |  | FE-07@0.1.0 |
 | 11 | `created_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:05.797401+05:30 |
 

@@ -62,7 +62,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Breach lifecycle *(source: DA-001 §4.11)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `detected_on`, `cure_deadline` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -132,7 +132,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Investigation notes and cure-plan versions *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -275,8 +275,8 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 8 | `rule_id` | uuid | NOT NULL |  |  | c2000000-0000-0000-0000-000000000001 |
 | 9 | `rule_version` | integer | NOT NULL |  |  | 1 |
 | 10 | `outcome` | text | NOT NULL |  |  | BLOCK |
-| 11 | `measured_value` | numeric(24,8) | null |  |  | 10.5 |
-| 12 | `threshold_value` | numeric(24,8) | null |  |  | 10.0 |
+| 11 | `measured_value` | numeric(24,8) | null |  |  | 10.50000000 |
+| 12 | `threshold_value` | numeric(24,8) | null |  |  | 10.00000000 |
 | 13 | `input_hash` | bytea | NOT NULL |  |  | (bytea, 1 bytes) |
 | 14 | `evaluated_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:05.194701+05:30 |
 | 15 | `check_run_id` | uuid | NOT NULL |  |  | c3000000-0000-0000-0000-000000000001 |
@@ -295,7 +295,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | One run of checks (pre-trade for an order version, end-of-day for a scheme, what-if), grouping its results (event `COMPLIANCE_CHECK_COMPLETED`) *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6); DA-001 §4.11 says IO — see DBE-001 §7)* |
+| Time model | SM *(state-machine trigger (rule T7); DA-001 §4.11 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `checked_on` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -391,7 +391,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Investigation notes and cure-plan versions *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `target_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -517,7 +517,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Temporary exemption with expiry *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -613,7 +613,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Impact of a regulatory change, linked to register entries *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -683,7 +683,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Links an impact-assessment version to each regulation-register entry it covers; rows change only while the version is `DRAFT` *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-003 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -740,7 +740,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Provenance of regulatory-source loads (INT-013) *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.11 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.11 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -779,7 +779,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Override request and decision for a BLOCK result (T7) *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1047,7 +1047,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Regulatory report definitions, runs and filing acknowledgements *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1142,7 +1142,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Regulatory report definitions, runs and filing acknowledgements *(source: DA-001 §4.11)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1241,7 +1241,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Rule header with class `REGULATORY`, `MANDATE`, `INTERNAL_RISK`, `HOUSE_LIMIT` *(source: DA-001 §4.11)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1273,7 +1273,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Threshold values per rule version and scope *(source: DA-001 §4.11)* |
 | First created in | DDL-000 |
-| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1288,7 +1288,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 3 | `version_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `param_name` | text | NOT NULL |  |  | max_pct_net_assets |
 | 5 | `scope_key` | text | NOT NULL | `'*'::text` |  | * |
-| 6 | `param_value` | numeric(20,8) | NOT NULL |  |  | 10.0 |
+| 6 | `param_value` | numeric(20,8) | NOT NULL |  |  | 10.00000000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, rule_id, version_no, param_name, scope_key)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, rule_id, version_no) REFERENCES compliance.rule_version(tenant_id, rule_id, version_no)`
@@ -1370,7 +1370,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Versioned rule definition, effective range, tests flag *(source: DA-001 §4.11)* |
 | First created in | DDL-000 |
-| Time model | VR *(state-machine trigger (rule T6); a version with a state-machine status)* |
+| Time model | VR *(state-machine trigger (rule T7); a version with a state-machine status)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1470,7 +1470,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Alert thresholds that make Risk raise an alert (early-warning levels). The **limits** themselves are Compliance rules of class `INTERNAL_RISK`, written by the Risk team and approved by the CRO inside the rule engine (owner decision D-33; PRD-009 BRL-D09-003) *(source: DA-001 §4.12)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1486,7 +1486,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 4 | `metric_code` | text | NOT NULL |  |  | MOD_DURATION |
 | 5 | `scope_key` | text | NOT NULL | `'*'::text` |  | * |
 | 6 | `direction` | text | NOT NULL |  |  | ABOVE |
-| 7 | `threshold_value` | numeric(30,10) | NOT NULL |  |  | 6.0 |
+| 7 | `threshold_value` | numeric(30,10) | NOT NULL |  |  | 6.0000000000 |
 | 8 | `escalate_after` | interval | NOT NULL |  |  | 04:00:00 |
 | 9 | `valid_period` | daterange | NOT NULL |  |  | [2026-01-01,) |
 | 10 | `status` | text | NOT NULL | `'DRAFT'::text` |  | DRAFT |
@@ -1645,7 +1645,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 4 | `scope_key` | text | NOT NULL | `'SCHEME'::text` |  | SCHEME |
 | 5 | `model_id` | uuid | NOT NULL |  |  | d1000000-0000-0000-0000-000000000001 |
 | 6 | `model_version_no` | integer | NOT NULL |  |  | 1 |
-| 7 | `metric_value` | numeric(30,10) | NOT NULL |  |  | 5.2 |
+| 7 | `metric_value` | numeric(30,10) | NOT NULL |  |  | 5.2000000000 |
 | 8 | `is_interpolated` | boolean | NOT NULL | `false` |  | False |
 | 9 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:05.292097+05:30 |
 
@@ -1697,7 +1697,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Risk packs and their approval *(source: DA-001 §4.12)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1793,7 +1793,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Alerts with owner, status and escalation history *(source: DA-001 §4.12)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1810,7 +1810,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 5 | `threshold_version_no` | integer | NOT NULL |  |  | 1 |
 | 6 | `scheme_id` | uuid | NOT NULL |  |  | 30000000-0000-0000-0000-000000000001 |
 | 7 | `metric_code` | text | NOT NULL |  |  | MOD_DURATION |
-| 8 | `observed_value` | numeric(30,10) | NOT NULL |  |  | 5.2 |
+| 8 | `observed_value` | numeric(30,10) | NOT NULL |  |  | 5.2000000000 |
 | 9 | `owner_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000002 |
 | 10 | `due_at` | timestamp with time zone | NOT NULL |  |  | 2026-12-13T00:25:05.289378+05:30 |
 | 11 | `state` | text | NOT NULL | `'RAISED'::text` |  | CLOSED |
@@ -1891,7 +1891,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Model inventory entry (metric family, owner) *(source: DA-001 §4.12)* |
 | First created in | DDL-003 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1925,7 +1925,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Model versions with validation status and validator *(source: DA-001 §4.12)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2020,7 +2020,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | One risk run per scheme and date with input manifest (M13); re-runs are new versions *(source: DA-001 §4.12)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `as_of_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2119,7 +2119,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Stress-scenario library with versions and shocks *(source: DA-001 §4.12)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2185,7 +2185,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Shock per risk factor (absolute or relative) in one stress-scenario version; rows change only while the version is `DRAFT` *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-003 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2200,7 +2200,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 3 | `version_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `risk_factor` | text | NOT NULL |  |  | GSEC_10Y |
 | 5 | `shock_kind` | text | NOT NULL |  |  | ABSOLUTE |
-| 6 | `shock_value` | numeric(20,10) | NOT NULL |  |  | 0.01 |
+| 6 | `shock_value` | numeric(20,10) | NOT NULL |  |  | 0.0100000000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, scenario_id, version_no, risk_factor)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, scenario_id, version_no) REFERENCES risk.scenario(tenant_id, scenario_id, version_no)`
@@ -2379,7 +2379,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Accrual runs with inputs and versions (M13) *(source: DA-001 §4.13)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `accrual_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2538,7 +2538,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 6 | `plan_id` | uuid | null |  |  | NULL |
 | 7 | `account_code` | text | NOT NULL |  |  | 1100 |
 | 8 | `dr_cr` | character(1) | NOT NULL |  |  | D |
-| 9 | `amount` | numeric(24,4) | NOT NULL |  |  | 1000.0 |
+| 9 | `amount` | numeric(24,4) | NOT NULL |  |  | 1000.0000 |
 | 10 | `currency_code` | character(3) | NOT NULL | `'INR'::bpchar` |  | INR |
 | 11 | `security_id` | uuid | null |  |  | NULL |
 | 12 | `counterparty_code` | text | null |  |  | NULL |
@@ -2557,7 +2557,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Provenance of mirror loads (§3.3) *(source: DA-001 §4.13)* |
 | First created in | DDL-003 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.13 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.13 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2678,7 +2678,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Receivable and payable open items with ageing *(source: DA-001 §4.13)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6); DA-001 §4.13 says MU (each change has a journal) — see DBE-001 §7)* |
+| Time model | SM *(state-machine trigger (rule T7); DA-001 §4.13 says MU (each change has a journal) — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `due_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2695,8 +2695,8 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 5 | `account_code` | text | NOT NULL |  |  | 1500 |
 | 6 | `counterparty_ref` | text | NOT NULL |  |  | BRK1 |
 | 7 | `document_ref` | text | null |  |  | NULL |
-| 8 | `original_amount` | numeric(24,4) | NOT NULL |  |  | 1000.0 |
-| 9 | `outstanding_amount` | numeric(24,4) | NOT NULL |  |  | 0.0 |
+| 8 | `original_amount` | numeric(24,4) | NOT NULL |  |  | 1000.0000 |
+| 9 | `outstanding_amount` | numeric(24,4) | NOT NULL |  |  | 0.0000 |
 | 10 | `due_date` | date | NOT NULL |  |  | 2026-11-21 |
 | 11 | `status` | text | NOT NULL | `'OPEN'::text` |  | WRITTEN_OFF |
 | 12 | `last_batch_id` | uuid | NOT NULL |  |  | e1000000-0000-0000-0000-000000000010 |
@@ -2776,7 +2776,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Accounting periods per scheme with status and reopen record *(source: DA-001 §4.13)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2872,7 +2872,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Posting rules with versions and test cases (accounting rule set) *(source: DA-001 §4.13)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3069,7 +3069,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Items in suspense accounts and their clearing *(source: DA-001 §4.13)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3086,7 +3086,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 5 | `batch_id` | uuid | NOT NULL |  |  | 50000000-0000-0000-0000-000000000002 |
 | 6 | `source_event_type` | text | NOT NULL |  |  | UNKNOWN_FEE |
 | 7 | `source_event_id` | uuid | null |  |  | NULL |
-| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 12.5 |
+| 8 | `amount` | numeric(24,4) | NOT NULL |  |  | 12.5000 |
 | 9 | `reason` | text | NOT NULL |  |  | No posting rule for event |
 | 10 | `state` | text | NOT NULL | `'OPEN'::text` |  | OPEN |
 | 11 | `clearing_batch_id` | uuid | null |  |  | NULL |
@@ -3182,8 +3182,8 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 3 | `case_id` | uuid | NOT NULL |  |  | a3000000-0000-0000-0000-000000000001 |
 | 4 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000003 |
 | 5 | `valuation_date` | date | NOT NULL |  |  | 2026-11-20 |
-| 6 | `agency_price` | numeric(24,8) | NOT NULL |  |  | 90.0 |
-| 7 | `used_price` | numeric(24,8) | NOT NULL |  |  | 87.5 |
+| 6 | `agency_price` | numeric(24,8) | NOT NULL |  |  | 90.00000000 |
+| 7 | `used_price` | numeric(24,8) | NOT NULL |  |  | 87.50000000 |
 | 8 | `rationale` | text | NOT NULL |  |  | Suspended security; last trade not representative |
 | 9 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:05.356219+05:30 |
 | 10 | `recorded_by` | uuid | null | `platform.current_user_id()` |  | 10000000-0000-0000-0000-000000000002 |
@@ -3201,7 +3201,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Fair-value case, evidence and committee decision *(source: DA-001 §4.14)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3218,14 +3218,14 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 5 | `trigger_kind` | text | NOT NULL |  |  | SUSPENDED |
 | 6 | `policy_id` | uuid | NOT NULL |  |  | a1000000-0000-0000-0000-000000000001 |
 | 7 | `policy_version_no` | integer | NOT NULL |  |  | 1 |
-| 8 | `proposed_value` | numeric(24,8) | NOT NULL |  |  | 88.0 |
+| 8 | `proposed_value` | numeric(24,8) | NOT NULL |  |  | 88.00000000 |
 | 9 | `engine_version` | text | NOT NULL |  |  | FE-03@0.1.0 |
 | 10 | `evidence_document_id` | uuid | null |  |  | NULL |
 | 11 | `state` | text | NOT NULL | `'OPEN'::text` |  | APPROVED |
 | 12 | `proposed_by` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000001 |
 | 13 | `checked_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000002 |
 | 14 | `checked_at` | timestamp with time zone | null |  |  | 2026-12-12T20:25:05.352331+05:30 |
-| 15 | `decided_value` | numeric(24,8) | null |  |  | 87.5 |
+| 15 | `decided_value` | numeric(24,8) | null |  |  | 87.50000000 |
 | 16 | `committee_decision_ref` | text | null |  |  | VC/2026/11/07 |
 | 17 | `deviation_from_agency` | boolean | null |  |  | True |
 | 18 | `decided_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000002 |
@@ -3306,7 +3306,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Provenance of price loads *(source: DA-001 §4.14)* |
 | First created in | DDL-003 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.14 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.14 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3360,7 +3360,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 3 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
 | 4 | `price_source` | text | NOT NULL |  |  | BSE |
 | 5 | `price_type` | text | NOT NULL |  |  | CLOSE |
-| 6 | `price` | numeric(24,8) | NOT NULL |  |  | 1500.3 |
+| 6 | `price` | numeric(24,8) | NOT NULL |  |  | 1500.30000000 |
 | 7 | `yield_pct` | numeric(12,8) | null |  |  | NULL |
 | 8 | `is_validated` | boolean | NOT NULL | `false` |  | False |
 | 9 | `validation_flags` | text[] | NOT NULL | `'{}'::text[]` |  | [] |
@@ -3386,7 +3386,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Manual price override with maker-checker *(source: DA-001 §4.14)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `price_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3400,7 +3400,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 2 | `override_id` | uuid | NOT NULL | `gen_random_uuid()` |  | a2000000-0000-0000-0000-000000000001 |
 | 3 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000002 |
 | 4 | `price_date` | date | NOT NULL |  |  | 2026-11-20 |
-| 5 | `price` | numeric(24,8) | NOT NULL |  |  | 99.5 |
+| 5 | `price` | numeric(24,8) | NOT NULL |  |  | 99.50000000 |
 | 6 | `justification` | text | NOT NULL |  |  | Exchange feed missing; broker quote |
 | 7 | `state` | text | NOT NULL | `'DRAFT'::text` |  | APPROVED |
 | 8 | `maker_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000001 |
@@ -3482,7 +3482,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | The validated set of prices for one date and scope that valuation runs use (the "price set" of M13; event `PRICES_VALIDATED`) *(source: DA-001 §4.14)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `price_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3549,7 +3549,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | The price used for one security in a price set, with its basis (validated price, override or fair value), source and fallback level *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-003 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3563,7 +3563,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 2 | `price_set_id` | uuid | NOT NULL |  |  | a4000000-0000-0000-0000-000000000001 |
 | 3 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
 | 4 | `basis` | text | NOT NULL |  |  | VALIDATED_PRICE |
-| 5 | `price` | numeric(24,8) | NOT NULL |  |  | 1500.25 |
+| 5 | `price` | numeric(24,8) | NOT NULL |  |  | 1500.25000000 |
 | 6 | `price_source` | text | NOT NULL |  |  | NSE |
 | 7 | `fallback_level` | integer | NOT NULL |  |  | 1 |
 | 8 | `override_id` | uuid | null |  |  | NULL |
@@ -3609,7 +3609,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Which price source to use first, second … per instrument class *(source: DA-001 §4.14)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3678,7 +3678,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Order of price sources (fallback levels) in one source-hierarchy version; rows change only while the version is `DRAFT` *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-003 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3736,7 +3736,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Valuation policy versions (valuation rule set) *(source: DA-001 §4.14)* |
 | First created in | DDL-003 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3844,10 +3844,10 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 2 | `valuation_date` | date | NOT NULL |  |  | 2026-11-20 |
 | 3 | `run_id` | uuid | NOT NULL |  |  | a5000000-0000-0000-0000-000000000001 |
 | 4 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
-| 5 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.0 |
-| 6 | `price` | numeric(24,8) | NOT NULL |  |  | 1500.25 |
-| 7 | `market_value` | numeric(24,4) | NOT NULL |  |  | 150025.0 |
-| 8 | `accrued_interest` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
+| 5 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.000000 |
+| 6 | `price` | numeric(24,8) | NOT NULL |  |  | 1500.25000000 |
+| 7 | `market_value` | numeric(24,4) | NOT NULL |  |  | 150025.0000 |
+| 8 | `accrued_interest` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
 | 9 | `price_source` | text | NOT NULL |  |  | NSE |
 | 10 | `fallback_level` | integer | NOT NULL |  |  | 1 |
 | 11 | `basis` | text | NOT NULL |  |  | VALIDATED_PRICE |
@@ -3866,7 +3866,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | One valuation run per scheme and date with input manifest *(source: DA-001 §4.14)* |
 | First created in | DDL-003 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `valuation_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4008,7 +4008,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Provenance of custodian NAV loads *(source: DA-001 §4.15)* |
 | First created in | DDL-003 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.15 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.15 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4061,7 +4061,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 2 | `nav_run_id` | uuid | NOT NULL |  |  | 90000000-0000-0000-0000-000000000003 |
 | 3 | `component_code` | text | NOT NULL |  |  | INVESTMENTS |
 | 4 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
-| 5 | `amount` | numeric(26,4) | NOT NULL |  |  | 1000000000.0 |
+| 5 | `amount` | numeric(26,4) | NOT NULL |  |  | 1000000000.0000 |
 | 6 | `input_hash` | bytea | NOT NULL |  |  | (bytea, 32 bytes) |
 | 7 | `source_ref` | text | NOT NULL |  |  | valuation_run a5000000 |
 | 8 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:05.37768+05:30 |
@@ -4113,7 +4113,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Publication of a NAV run to one channel, with A2 delivery states (§3.5) *(source: DA-001 §4.15)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4318,12 +4318,12 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 2 | `nav_run_id` | uuid | NOT NULL |  |  | 90000000-0000-0000-0000-000000000001 |
 | 3 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
 | 4 | `nav_date` | date | NOT NULL |  |  | 2026-11-19 |
-| 5 | `total_assets` | numeric(26,4) | NOT NULL |  |  | 1000000000.0 |
-| 6 | `total_liabilities` | numeric(26,4) | NOT NULL |  |  | 2500000.0 |
-| 7 | `net_assets` | numeric(26,4) | null | `(total_assets - total_liabilities)` |  | 997500000.0 |
+| 5 | `total_assets` | numeric(26,4) | NOT NULL |  |  | 1000000000.0000 |
+| 6 | `total_liabilities` | numeric(26,4) | NOT NULL |  |  | 2500000.0000 |
+| 7 | `net_assets` | numeric(26,4) | null | `(total_assets - total_liabilities)` |  | 997500000.0000 |
 | 8 | `units_outstanding` | numeric(26,6) | NOT NULL |  |  | 23456789.123456 |
 | 9 | `nav_unrounded` | numeric(30,12) | NOT NULL |  |  | 42.525001812909 |
-| 10 | `nav_per_unit` | numeric(20,6) | NOT NULL |  |  | 42.525 |
+| 10 | `nav_per_unit` | numeric(20,6) | NOT NULL |  |  | 42.525000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, nav_run_id, plan_id)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, nav_run_id) REFERENCES nav.nav_run(tenant_id, nav_run_id)`; `FOREIGN KEY (tenant_id, plan_id) REFERENCES product.plan(tenant_id, plan_id)`
@@ -4338,7 +4338,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | One NAV run per scheme and date, kinds REGULAR / CORRECTION / RECONSTRUCTION, with input manifest *(source: DA-001 §4.15)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `nav_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4436,7 +4436,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | --- | --- |
 | Purpose | Validation checks with waivers *(source: DA-001 §4.15)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.15 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.15 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4559,7 +4559,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 3 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
 | 4 | `shadow_run_id` | uuid | NOT NULL |  |  | 29a8a011-469a-4f30-a3f8-558a2c4c3560 |
 | 5 | `nav_unrounded` | numeric(30,12) | NOT NULL |  |  | 42.525001812909 |
-| 6 | `net_assets` | numeric(26,4) | NOT NULL |  |  | 997500000.0 |
+| 6 | `net_assets` | numeric(26,4) | NOT NULL |  |  | 997500000.0000 |
 | 7 | `units_outstanding` | numeric(26,6) | NOT NULL |  |  | 23456789.123456 |
 | 8 | `engine_version` | text | NOT NULL |  |  | FE-01@0.1.0 |
 | 9 | `input_manifest` | jsonb | NOT NULL |  |  | {} |

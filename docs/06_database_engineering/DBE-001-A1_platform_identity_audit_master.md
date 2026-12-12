@@ -262,7 +262,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Value per setting key, scope (tenant or scheme) and version *(source: DA-001 §4.1)* |
 | First created in | DDL-001 |
-| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -292,7 +292,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | One approved version of a tenant's configuration: maker, checker, approval reference, state, effective date *(source: DA-001 §4.1)* |
 | First created in | DDL-001 |
-| Time model | VR *(state-machine trigger (rule T6); a version with a state-machine status)* |
+| Time model | VR *(state-machine trigger (rule T7); a version with a state-machine status)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity); business date: `approved_on` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -421,7 +421,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Release-delivered flags and the tenant's state for each *(source: DA-001 §4.1)* |
 | First created in | DDL-001 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.1 says VR — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.1 says VR — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -456,7 +456,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | API replay protection from DDL-000: one row per idempotency key with the request hash and the stored response; expires after 7 days by default. To be replaced by one table per module schema under ADR-0020 (DA-001 §3.2) *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -489,7 +489,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Where the tenant wants operational notices sent (role mailboxes, not personal data) *(source: DA-001 §4.1)* |
 | First created in | DDL-001 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -625,7 +625,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Transactional outbox: written in the same transaction as the business row. *(source: comment above the table in DDL-000)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -763,7 +763,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Tenant-scoped schedule rows that start calendar-driven jobs (accrual run, expected files); created by an approved action; carries the tenant for the scheduler (EA-005 §2) *(source: DA-001 §4.1)* |
 | First created in | DDL-001 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.1 says VR — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.1 says VR — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -903,7 +903,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | The AMC environment in this cell: legal names, isolation tier, hosting account, cell, region, plan, status (adds `MIGRATED_OUT`, DM-16), tenant key reference *(source: DA-001 §4.1)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; **RLS not forced** |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1079,7 +1079,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Service accounts per integration and tenant (EA-002 §4.1) *(source: DA-001 §4.2)* |
 | First created in | DDL-001 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `rotate_by` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1117,7 +1117,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | A person or service identity (integration, AI assistant, system worker) known to the tenant; linked to the IdP subject. Users pushed from the AMC's identity provider (INT-001 §3, INT-015) carry provenance (M9): IdP connection, `provisioned_via`, the IdP's message or change ID and time — no load run, because changes arrive one at a time. `is_service_identity` is fixed at creation (DM-20) *(source: DA-001 §4.2)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | RESTRICTED_PII *(holds personal-data columns (rule C2))* |
@@ -1129,7 +1129,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `tenant_id` | uuid | NOT NULL |  |  | 00000000-0000-0000-0000-00000000000a |
 | 2 | `user_id` | uuid | NOT NULL | `gen_random_uuid()` |  | 10000000-0000-0000-0000-000000000001 |
-| 3 | `external_subject` | text | NOT NULL |  |  | sub-fa1 |
+| 3 | `external_subject` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 4 | `email` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 5 | `display_name` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 6 | `employee_code` | text | null |  |  | NULL |
@@ -1291,7 +1291,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Periodic review of grants and each decision *(source: DA-001 §4.2)* |
 | First created in | DDL-001 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `due_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1382,7 +1382,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Periodic review of grants and each decision *(source: DA-001 §4.2)* |
 | First created in | DDL-001 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1480,7 +1480,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | At commit, every request used in this transaction must have been applied in full, and it then moves APPROVED -> APPLIED (single use).  "Used" is decided at insert time, not at commit: the rows that passed the BEFORE request checks above (tg_user_role_no_self_grant, tg_scope_attribute_request, tg_grant_closure_request; never a continuation, BT-5) record their request in identity.request_use with this transaction's ID (tg_record_request_use).  One row per request and transaction; its deferred trigger runs the check once.  The database's own continuation rows, which keep the request_id of the row they continue, are therefore never taken as a new use of an old request. What "in full" means: GRANT         a grant version naming the request, and every "add" entry as a current scope row CHANGE_SCOPE  every "add" entry as a current scope row, and every "remove" entry as an END row of that scope row on the request's date (a RETRACT alone does not remove it) REVOKE        an END row of the grant on the request's date (RETRACT rows of later versions may come in addition, never instead) *(source: comment above the table in DDL-001)* |
 | First created in | DDL-001 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1509,7 +1509,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Roles of the tenant (ROLE-01…ROLE-27 seeded, BA-005) *(source: DA-001 §4.2)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1536,7 +1536,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Request to grant or revoke a role, through WF-020 *(source: DA-001 §4.2)* |
 | First created in | DDL-001 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `effective_from` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1774,12 +1774,12 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Sign-in sessions (no tokens stored) *(source: DA-001 §4.2)* |
 | First created in | DDL-001 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.2 says LOG — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.2 says LOG — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(holds personal-data columns (rule C2))* |
 | Retention class | ACCESS_CONTROL — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | FULL *(changeable row: before / after images (rule U3))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -1789,7 +1789,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | 3 | `user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000001 |
 | 4 | `idp_session_ref` | text | NOT NULL |  |  | idp-s-1 |
 | 5 | `started_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:04.699413+05:30 |
-| 6 | `client_ip` | inet | null |  |  | NULL |
+| 6 | `client_ip` | inet | null |  | yes | (masked: personal data, DA-001 M22) |
 | 7 | `ended_at` | timestamp with time zone | null |  |  | 2026-12-12T20:25:04.699413+05:30 |
 | 8 | `end_reason` | text | null |  |  | SIGN_OUT |
 
@@ -1943,9 +1943,9 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | Time model | LOG *(insert-only, log-shaped (rule T8))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
+| Data classification | RESTRICTED_PII *(holds personal-data columns (rule C2))* |
 | Retention class | AUDIT_LOG — period **[VAL — REG-001]** *(audit schema (rule R1))* |
-| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
+| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
 | Partitioning | RANGE (occurred_at); 3 partitions in the reference database after the DBT run (partition plan: DBE-002, Step 19) |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -1961,7 +1961,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | 9 | `reason` | text | null |  |  | NULL |
 | 10 | `before_state` | jsonb | null |  |  | NULL |
 | 11 | `after_state` | jsonb | null |  |  | NULL |
-| 12 | `client_ip` | inet | null |  |  | NULL |
+| 12 | `client_ip` | inet | null |  | yes | (masked: personal data, DA-001 M22) |
 | 13 | `correlation_id` | uuid | null |  |  | NULL |
 | 14 | `prev_hash` | bytea | null |  |  | NULL |
 | 15 | `row_hash` | bytea | null |  |  | (bytea, 32 bytes) |
@@ -2516,7 +2516,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Outside code types (§3.4) *(source: DA-001 §4.4)* |
 | First created in | DDL-001 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2764,7 +2764,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Provenance of reference-data loads (§3.3) *(source: DA-001 §4.4)* |
 | First created in | DDL-001 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.4 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.4 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2801,7 +2801,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Possible duplicates found by matching, for a steward to decide; for D13/D14/D01 records only findings are returned to the owner's queue (T9) *(source: DA-001 §4.4)* |
 | First created in | DDL-001 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2948,7 +2948,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | 5 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:04.550069+05:30 |
 | 6 | `superseded_at` | timestamp with time zone | null |  |  | NULL |
 | 7 | `record_date` | date | null |  |  | NULL |
-| 8 | `coupon_rate` | numeric(9,6) | null |  |  | 8.3 |
+| 8 | `coupon_rate` | numeric(9,6) | null |  |  | 8.300000 |
 | 9 | `principal_pct` | numeric(12,8) | null |  |  | NULL |
 | 10 | `load_run_id` | uuid | null |  |  | NULL |
 | 11 | `source_system` | text | NOT NULL | `'AMC_OS_MANUAL'::text` |  | AMC_OS_MANUAL |
@@ -3033,7 +3033,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | 10 | `coupon_rate` | numeric(9,6) | null |  |  | NULL |
 | 11 | `maturity_date` | date | null |  |  | NULL |
 | 12 | `day_count` | text | null |  |  | NULL |
-| 13 | `lot_size` | numeric(20,4) | NOT NULL | `1` |  | 1.0 |
+| 13 | `lot_size` | numeric(20,4) | NOT NULL | `1` |  | 1.0000 |
 | 14 | `tick_size` | numeric(12,6) | null |  |  | NULL |
 | 15 | `market_cap_class` | text | null |  |  | NULL |
 | 16 | `status` | text | NOT NULL | `'ACTIVE'::text` |  | ACTIVE |
@@ -3096,7 +3096,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Which provider wins for which field when sources disagree *(source: DA-001 §4.4)* |
 | First created in | DDL-001 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3190,7 +3190,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- |
 | Purpose | Request to create or change a golden record (WF-041), with evidence *(source: DA-001 §4.4)* |
 | First created in | DDL-001 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |

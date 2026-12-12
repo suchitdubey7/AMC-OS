@@ -92,7 +92,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | SEBI category list and its versions *(source: DA-001 §4.5)* |
 | First created in | DDL-002 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -351,7 +351,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 1 | `tenant_id` | uuid | NOT NULL |  |  | 00000000-0000-0000-0000-00000000000a |
 | 2 | `plan_id` | uuid | NOT NULL |  |  | 31000000-0000-0000-0000-000000000001 |
 | 3 | `fee_type` | text | NOT NULL |  |  | TER_TOTAL |
-| 4 | `rate_pct_pa` | numeric(9,6) | NOT NULL |  |  | 1.05 |
+| 4 | `rate_pct_pa` | numeric(9,6) | NOT NULL |  |  | 1.050000 |
 | 5 | `valid_period` | daterange | NOT NULL |  |  | [2026-01-01,) |
 | 6 | `approval_request_id` | uuid | NOT NULL |  |  | f0000000-0000-0000-0000-000000000005 |
 | 7 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:04.889178+05:30 |
@@ -407,7 +407,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Load runs of the `product` schema: provider, file, adapter version and checksum for every loaded row (M9, DA-001 §3.3) *(source: table family (DBE-001 §3.3))* |
 | First created in | DDL-002 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -446,7 +446,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | New fund offer record and the collections mirror *(source: DA-001 §4.5)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `open_date`, `close_date`, `allotment_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -543,7 +543,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Plans and options (regular / direct, growth / IDCW) with NAV decimals *(source: DA-001 §4.5)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -561,7 +561,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 6 | `isin` | character(12) | NOT NULL |  |  | INF000A01011 |
 | 7 | `nav_decimals` | smallint | NOT NULL | `4` |  | 4 |
 | 8 | `unit_decimals` | smallint | NOT NULL | `3` |  | 3 |
-| 9 | `face_value` | numeric(12,4) | NOT NULL | `10` |  | 10.0 |
+| 9 | `face_value` | numeric(12,4) | NOT NULL | `10` |  | 10.0000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, plan_id)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, scheme_id) REFERENCES product.scheme(tenant_id, scheme_id)`
@@ -576,7 +576,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Scheme master and lifecycle state *(source: DA-001 §4.5)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -611,7 +611,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Change request with fundamental-attribute flags and approvals *(source: DA-001 §4.5)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `effective_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -854,7 +854,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Asset-allocation ranges and permitted instruments per scheme version *(source: DA-001 §4.5)* |
 | First created in | DDL-002 |
-| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | VR *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -870,8 +870,8 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 4 | `line_no` | integer | NOT NULL |  |  | 1 |
 | 5 | `line_kind` | text | NOT NULL |  |  | ASSET_ALLOCATION |
 | 6 | `asset_class` | text | NOT NULL |  |  | LARGE_CAP_EQUITY |
-| 7 | `min_pct` | numeric(9,6) | null |  |  | 80.0 |
-| 8 | `max_pct` | numeric(9,6) | null |  |  | 100.0 |
+| 7 | `min_pct` | numeric(9,6) | null |  |  | 80.000000 |
+| 8 | `max_pct` | numeric(9,6) | null |  |  | 100.000000 |
 | 9 | `note` | text | null |  |  | NULL |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, scheme_id, version_no, line_no)`
@@ -914,7 +914,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Versioned scheme attributes (category, benchmark, fund managers, fundamental attributes) *(source: DA-001 §4.5)* |
 | First created in | DDL-000 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1086,7 +1086,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Approved credit limit per issuer with review date *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity); business date: `review_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1214,7 +1214,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | House view and per-scheme strategy versions *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1313,7 +1313,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Items on an IC agenda *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1348,7 +1348,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Investment committee meeting with agenda items and minutes link *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `meeting_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1473,7 +1473,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Request to set a house limit, passed to Compliance as a rule change (WF-034) *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1572,7 +1572,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Investment policy versions (WF-031) *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1670,7 +1670,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Buy / sell / hold recommendation with versions and thesis *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1802,7 +1802,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Research notes and their versions (content in Documents) *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -1999,7 +1999,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | House view and per-scheme strategy versions *(source: DA-001 §4.6)* |
 | First created in | DDL-002 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2200,7 +2200,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Expected cash in and out per scheme and date *(source: DA-001 §4.7)* |
 | First created in | DDL-002 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `value_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2258,8 +2258,8 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 6 | `group_id` | uuid | null |  |  | NULL |
 | 7 | `sector_code` | text | null |  |  | NULL |
 | 8 | `market_cap_class` | text | null |  |  | NULL |
-| 9 | `market_value` | numeric | null |  |  | 153000.0 |
-| 10 | `pct_net_assets` | numeric | null |  |  | 1.0 |
+| 9 | `market_value` | numeric | null |  |  | 153000.0000 |
+| 10 | `pct_net_assets` | numeric | null |  |  | 1.00000000 |
 
 ### `portfolio.model_portfolio`
 
@@ -2267,7 +2267,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Targets and model portfolios with versions *(source: DA-001 §4.7)* |
 | First created in | DDL-002 |
-| Time model | VR *(frozen-version trigger; its status is a state machine (rule T7))* |
+| Time model | VR *(frozen-version trigger; its status is a state machine (rule T6))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | `valid_period` (business validity) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2332,7 +2332,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Target weight per security in one model-portfolio version; rows change only while the version is `DRAFT` *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-002 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2346,7 +2346,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 2 | `model_id` | uuid | NOT NULL |  |  | b2000000-0000-0000-0000-000000000001 |
 | 3 | `version_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
-| 5 | `target_weight_pct` | numeric(12,8) | NOT NULL |  |  | 5.0 |
+| 5 | `target_weight_pct` | numeric(12,8) | NOT NULL |  |  | 5.00000000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, model_id, version_no, security_id)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, model_id, version_no) REFERENCES portfolio.model_portfolio(tenant_id, model_id, version_no)`; `FOREIGN KEY (tenant_id, security_id) REFERENCES master.security(tenant_id, security_id)`
@@ -2426,7 +2426,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | One performance calculation run with input manifest and engine version (FE-10; event `PERFORMANCE_CALCULATED`) *(source: DA-001 §4.7)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2520,7 +2520,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Portfolio and sub-portfolio per scheme *(source: DA-001 §4.7)* |
 | First created in | DDL-002 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2555,7 +2555,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Current position per portfolio and security, kept in step with the lots in the same transaction (event `HOLDINGS_UPDATED`) *(source: DA-001 §4.7)* |
 | First created in | DDL-002 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2569,8 +2569,8 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 2 | `position_id` | uuid | NOT NULL | `gen_random_uuid()` |  | fe247c1a-3ad1-4801-b627-d35a365ffc40 |
 | 3 | `portfolio_id` | uuid | NOT NULL |  |  | 45000000-0000-0000-0000-000000000001 |
 | 4 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
-| 5 | `quantity` | numeric(24,6) | NOT NULL | `0` |  | 100.0 |
-| 6 | `cost_amount` | numeric(24,4) | NOT NULL | `0` |  | 152065.205 |
+| 5 | `quantity` | numeric(24,6) | NOT NULL | `0` |  | 100.000000 |
+| 6 | `cost_amount` | numeric(24,4) | NOT NULL | `0` |  | 152065.2050 |
 | 7 | `updated_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:04.919345+05:30 |
 | 8 | `row_version` | integer | NOT NULL | `1` |  | 1 |
 
@@ -2603,8 +2603,8 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 4 | `lot_id` | uuid | NOT NULL |  |  | 48000000-0000-0000-0000-000000000001 |
 | 5 | `source_type` | text | NOT NULL |  |  | TRADE |
 | 6 | `source_id` | uuid | NOT NULL |  |  | 44000000-0000-0000-0000-000000000001 |
-| 7 | `quantity_change` | numeric(24,6) | NOT NULL |  |  | 100.0 |
-| 8 | `cost_change` | numeric(24,4) | NOT NULL |  |  | 152065.205 |
+| 7 | `quantity_change` | numeric(24,6) | NOT NULL |  |  | 100.000000 |
+| 8 | `cost_change` | numeric(24,4) | NOT NULL |  |  | 152065.2050 |
 | 9 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:04.920008+05:30 |
 | 10 | `recorded_by` | uuid | null | `platform.current_user_id()` |  | 10000000-0000-0000-0000-000000000002 |
 
@@ -2621,7 +2621,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Open lots per security (quantity, cost, acquisition date) *(source: DA-001 §4.7)* |
 | First created in | DDL-002 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `acquired_on` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2635,8 +2635,8 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 2 | `lot_id` | uuid | NOT NULL | `gen_random_uuid()` |  | 48000000-0000-0000-0000-000000000001 |
 | 3 | `portfolio_id` | uuid | NOT NULL |  |  | 45000000-0000-0000-0000-000000000001 |
 | 4 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
-| 5 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.0 |
-| 6 | `cost_amount` | numeric(24,4) | NOT NULL |  |  | 152065.205 |
+| 5 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.000000 |
+| 6 | `cost_amount` | numeric(24,4) | NOT NULL |  |  | 152065.2050 |
 | 7 | `acquired_on` | date | NOT NULL |  |  | 2026-11-20 |
 | 8 | `created_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:04.919345+05:30 |
 | 9 | `updated_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:04.919345+05:30 |
@@ -2655,7 +2655,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Proposed orders from a rebalance, before they become OMS orders *(source: DA-001 §4.7)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2722,7 +2722,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | One proposed buy or sell (quantity or amount) per security in a rebalance proposal; `order_id` points at the OMS order once it is raised (ID reference, M4) *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-002 |
-| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | MU *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2737,7 +2737,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 3 | `line_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
 | 5 | `side` | text | NOT NULL |  |  | BUY |
-| 6 | `quantity` | numeric(24,6) | null |  |  | 100.0 |
+| 6 | `quantity` | numeric(24,6) | null |  |  | 100.000000 |
 | 7 | `amount` | numeric(24,4) | null |  |  | NULL |
 | 8 | `order_id` | uuid | null |  |  | 70000000-0000-0000-0000-000000000010 |
 
@@ -2781,7 +2781,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | End-of-day book per scheme and date, frozen when NAV is approved *(source: DA-001 §4.7)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `as_of_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2845,7 +2845,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Positions in a snapshot *(source: DA-001 §4.7)* |
 | First created in | DDL-000 |
-| Time model | IO *(rows of a parent record, changeable only while the parent is in its open state (rule T10))* |
+| Time model | IO *(rows of a parent record, changeable only while the parent is in its open state (rule T9))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `as_of_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2859,13 +2859,13 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 2 | `as_of_date` | date | NOT NULL |  |  | 2026-11-20 |
 | 3 | `snapshot_id` | uuid | NOT NULL |  |  | 49000000-0000-0000-0000-000000000001 |
 | 4 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
-| 5 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.0 |
-| 6 | `settled_quantity` | numeric(24,6) | NOT NULL |  |  | 0.0 |
-| 7 | `book_cost` | numeric(24,4) | NOT NULL |  |  | 152065.205 |
-| 8 | `price` | numeric(24,8) | NOT NULL |  |  | 1530.0 |
-| 9 | `accrued_interest` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 10 | `market_value` | numeric(24,4) | NOT NULL |  |  | 153000.0 |
-| 11 | `pct_net_assets` | numeric(12,8) | null |  |  | 1.0 |
+| 5 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.000000 |
+| 6 | `settled_quantity` | numeric(24,6) | NOT NULL |  |  | 0.000000 |
+| 7 | `book_cost` | numeric(24,4) | NOT NULL |  |  | 152065.2050 |
+| 8 | `price` | numeric(24,8) | NOT NULL |  |  | 1530.00000000 |
+| 9 | `accrued_interest` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 10 | `market_value` | numeric(24,4) | NOT NULL |  |  | 153000.0000 |
+| 11 | `pct_net_assets` | numeric(12,8) | null |  |  | 1.00000000 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, as_of_date, snapshot_id, security_id)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, security_id) REFERENCES master.security(tenant_id, security_id)`; `FOREIGN KEY (tenant_id, snapshot_id) REFERENCES portfolio.snapshot(tenant_id, snapshot_id)`
@@ -2944,7 +2944,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | A block of orders sent together *(source: DA-001 §4.8)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `trade_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -2980,7 +2980,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Which orders are in a block and the intended split (`intent_pct`); results move to `execution.allocation` *(source: DA-001 §4.8)* |
 | First created in | DDL-000 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9))* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3108,7 +3108,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Order header and current state *(source: DA-001 §4.8)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `trade_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3125,11 +3125,11 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 5 | `security_id` | uuid | NOT NULL |  |  | 40000000-0000-0000-0000-000000000001 |
 | 6 | `side` | text | NOT NULL |  |  | BUY |
 | 7 | `order_type` | text | NOT NULL |  |  | LIMIT |
-| 8 | `quantity` | numeric(24,6) | null |  |  | 10000.0 |
+| 8 | `quantity` | numeric(24,6) | null |  |  | 10000.000000 |
 | 9 | `amount` | numeric(24,4) | null |  |  | NULL |
-| 10 | `limit_price` | numeric(24,8) | null |  |  | 1520.5 |
+| 10 | `limit_price` | numeric(24,8) | null |  |  | 1520.50000000 |
 | 11 | `time_in_force` | text | NOT NULL | `'DAY'::text` |  | DAY |
-| 12 | `filled_quantity` | numeric(24,6) | NOT NULL | `0` |  | 0.0 |
+| 12 | `filled_quantity` | numeric(24,6) | NOT NULL | `0` |  | 0.000000 |
 | 13 | `state` | text | NOT NULL | `'DRAFT'::text` |  | PENDING_COMPLIANCE |
 | 14 | `decision_id` | uuid | NOT NULL |  |  | 60000000-0000-0000-0000-000000000001 |
 | 15 | `created_by` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000001 |
@@ -3228,9 +3228,9 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 2 | `order_id` | uuid | NOT NULL |  |  | 70000000-0000-0000-0000-000000000001 |
 | 3 | `order_version` | integer | NOT NULL |  |  | 1 |
 | 4 | `order_type` | text | NOT NULL |  |  | LIMIT |
-| 5 | `quantity` | numeric(24,6) | null |  |  | 10000.0 |
+| 5 | `quantity` | numeric(24,6) | null |  |  | 10000.000000 |
 | 6 | `amount` | numeric(24,4) | null |  |  | NULL |
-| 7 | `limit_price` | numeric(24,8) | null |  |  | 1520.5 |
+| 7 | `limit_price` | numeric(24,8) | null |  |  | 1520.50000000 |
 | 8 | `time_in_force` | text | NOT NULL |  |  | DAY |
 | 9 | `cause` | text | NOT NULL |  |  | CREATE |
 | 10 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:04.261011+05:30 |
@@ -3434,7 +3434,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 4 | `valid_period` | daterange | NOT NULL |  |  | [2026-01-01,) |
 | 5 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:05.41089+05:30 |
 | 6 | `superseded_at` | timestamp with time zone | null |  |  | 2026-12-12T20:25:05.414969+05:30 |
-| 7 | `limit_amount` | numeric(24,4) | NOT NULL |  |  | 50000000.0 |
+| 7 | `limit_amount` | numeric(24,4) | NOT NULL |  |  | 50000000.0000 |
 | 8 | `approval_request_id` | uuid | NOT NULL |  |  | f0000000-0000-0000-0000-0000000000f1 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, broker_id, limit_type, valid_period, recorded_at)`
@@ -3487,7 +3487,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | The broker leg of an order, with the outbound-instruction states incl. unknown outcome (§3.5; EA-007 §10.6) *(source: DA-001 §4.9)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -3504,7 +3504,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 5 | `block_id` | uuid | null |  |  | NULL |
 | 6 | `broker_id` | uuid | NOT NULL |  |  | 43000000-0000-0000-0000-000000000001 |
 | 7 | `side` | text | NOT NULL |  |  | BUY |
-| 8 | `quantity` | numeric(24,6) | NOT NULL |  |  | 600.0 |
+| 8 | `quantity` | numeric(24,6) | NOT NULL |  |  | 600.000000 |
 | 9 | `limit_price` | numeric(24,8) | null |  |  | NULL |
 | 10 | `connection_id` | uuid | NOT NULL |  |  | 4b000000-0000-0000-0000-000000000001 |
 | 11 | `idempotency_key` | text | NOT NULL |  |  | wf-1:send:1 |
@@ -3955,8 +3955,8 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 6 | `order_id` | uuid | NOT NULL |  |  | 70000000-0000-0000-0000-000000000002 |
 | 7 | `block_id` | uuid | null |  |  | NULL |
 | 8 | `exchange` | text | null |  |  | NULL |
-| 9 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.0 |
-| 10 | `price` | numeric(24,8) | NOT NULL |  |  | 1489.5 |
+| 9 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.000000 |
+| 10 | `price` | numeric(24,8) | NOT NULL |  |  | 1489.50000000 |
 | 11 | `raw_message_ref` | text | null |  |  | NULL |
 | 12 | `broker_order_id` | uuid | null |  |  | NULL |
 
@@ -4003,7 +4003,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Provenance of broker loads (§3.3) *(source: DA-001 §4.9)* |
 | First created in | DDL-002 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.9 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.9 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4154,7 +4154,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Trade exceptions and breaks queue (event `TRADE_EXCEPTION_RAISED`) *(source: DA-001 §4.9)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4256,7 +4256,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Failed settlement: reason, owner, ageing, penalty, close-out *(source: DA-001 §4.10)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `failed_on`, `closed_on` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4398,7 +4398,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Instruction to the custodian, with delivery and business status (§3.5) *(source: DA-001 §4.10)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4620,7 +4620,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Provenance (§3.3) *(source: DA-001 §4.10)* |
 | First created in | DDL-002 |
-| Time model | MU *(no insert-only, state or version trigger (rule T9); DA-001 §4.10 says IO — see DBE-001 §7)* |
+| Time model | MU *(no insert-only, state or version trigger (rule T10); DA-001 §4.10 says IO — see DBE-001 §7)* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4706,7 +4706,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | Funding payments where routed through AMC OS, with A2 states *(source: DA-001 §4.10)* |
 | First created in | DDL-002 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `value_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -4720,7 +4720,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 2 | `payment_instruction_id` | uuid | NOT NULL | `gen_random_uuid()` |  | 4f000000-0000-0000-0000-000000000002 |
 | 3 | `obligation_id` | uuid | null |  |  | NULL |
 | 4 | `account_id` | uuid | NOT NULL |  |  | 4d000000-0000-0000-0000-000000000002 |
-| 5 | `amount` | numeric(24,4) | NOT NULL |  |  | 1000.0 |
+| 5 | `amount` | numeric(24,4) | NOT NULL |  |  | 1000.0000 |
 | 6 | `currency_code` | character(3) | NOT NULL | `'INR'::bpchar` |  | INR |
 | 7 | `value_date` | date | NOT NULL |  |  | 2026-11-25 |
 | 8 | `beneficiary_ssi_id` | uuid | null |  |  | NULL |
@@ -5276,7 +5276,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | --- | --- |
 | Purpose | The trade record of DDL-000: one executed and allocated trade per scheme with its charges and settlement status. Under ADR-0020 it becomes `execution.trade` plus `settlement.settlement` (DA-001 DM-7); until then it stays here *(source: written for DBE-001 from the DDL)* |
 | First created in | DDL-000 |
-| Time model | SM *(state-machine trigger (rule T6))* |
+| Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `trade_date`, `settlement_date` |
 | Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
@@ -5294,16 +5294,16 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 6 | `side` | text | NOT NULL |  |  | BUY |
 | 7 | `trade_date` | date | NOT NULL |  |  | 2026-11-20 |
 | 8 | `settlement_date` | date | NOT NULL |  |  | 2026-11-21 |
-| 9 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.0 |
-| 10 | `price` | numeric(24,8) | NOT NULL |  |  | 1520.5 |
-| 11 | `gross_amount` | numeric(24,4) | NOT NULL |  |  | 152050.0 |
-| 12 | `brokerage` | numeric(24,4) | NOT NULL | `0` |  | 15.205 |
-| 13 | `stt` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 14 | `stamp_duty` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 15 | `gst` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 16 | `other_charges` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
-| 17 | `net_amount` | numeric(24,4) | NOT NULL |  |  | 152065.205 |
-| 18 | `accrued_interest` | numeric(24,4) | NOT NULL | `0` |  | 0.0 |
+| 9 | `quantity` | numeric(24,6) | NOT NULL |  |  | 100.000000 |
+| 10 | `price` | numeric(24,8) | NOT NULL |  |  | 1520.50000000 |
+| 11 | `gross_amount` | numeric(24,4) | NOT NULL |  |  | 152050.0000 |
+| 12 | `brokerage` | numeric(24,4) | NOT NULL | `0` |  | 15.2050 |
+| 13 | `stt` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 14 | `stamp_duty` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 15 | `gst` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 16 | `other_charges` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
+| 17 | `net_amount` | numeric(24,4) | NOT NULL |  |  | 152065.2050 |
+| 18 | `accrued_interest` | numeric(24,4) | NOT NULL | `0` |  | 0.0000 |
 | 19 | `counterparty_code` | text | NOT NULL |  |  | BRK1 |
 | 20 | `status` | text | NOT NULL | `'PENDING_INSTRUCTION'::text` |  | ACKNOWLEDGED |
 | 21 | `updated_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:04.979202+05:30 |
