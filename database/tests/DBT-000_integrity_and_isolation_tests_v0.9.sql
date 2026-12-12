@@ -45,9 +45,25 @@ INSERT INTO master.security (tenant_id, security_id, isin, instrument_type)
 INSERT INTO master.security_version (tenant_id, security_id, valid_period, short_name, approval_request_id)
  VALUES ('00000000-0000-0000-0000-00000000000a','40000000-0000-0000-0000-000000000001','[2026-01-01,)','ALPHA CORP',
          'f0000000-0000-0000-0000-000000000001');
-INSERT INTO accounting.account (tenant_id, account_code, account_name, account_class, normal_balance) VALUES
- ('00000000-0000-0000-0000-00000000000a','1100','Investments - Equity','ASSET','D'),
- ('00000000-0000-0000-0000-00000000000a','1200','Bank','ASSET','D');
+-- DDL-003 (Step 16c, DA-001 DM-12): the chart of accounts is an anchor plus bi-temporal versions;
+-- a scheme posts only to accounts it uses (scheme_account); a rule-made batch names an APPROVED
+-- posting-rule version (tested, maker-checker); makers and posters are the acting user.
+SET LOCAL app.user_id = '10000000-0000-0000-0000-000000000001';
+INSERT INTO accounting.account (tenant_id, account_code) VALUES
+ ('00000000-0000-0000-0000-00000000000a','1100'),
+ ('00000000-0000-0000-0000-00000000000a','1200');
+INSERT INTO accounting.account_version (tenant_id, account_code, valid_period, account_name, account_class, normal_balance, approval_request_id) VALUES
+ ('00000000-0000-0000-0000-00000000000a','1100','[2026-01-01,)','Investments - Equity','ASSET','D','f0000000-0000-0000-0000-000000000001'),
+ ('00000000-0000-0000-0000-00000000000a','1200','[2026-01-01,)','Bank','ASSET','D','f0000000-0000-0000-0000-000000000001');
+INSERT INTO accounting.scheme_account (tenant_id, scheme_id, account_code, valid_period, approval_request_id) VALUES
+ ('00000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-000000000001','1100','[2026-01-01,)','f0000000-0000-0000-0000-000000000001'),
+ ('00000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-000000000001','1200','[2026-01-01,)','f0000000-0000-0000-0000-000000000001');
+INSERT INTO accounting.posting_rule (tenant_id, rule_code, version_no, event_type, template, valid_period) VALUES
+ ('00000000-0000-0000-0000-00000000000a','TRADE_BUY_EQ',1,'TRADE_SETTLED','{"dr":"1100","cr":"1200"}','[2026-01-01,)');
+INSERT INTO accounting.posting_rule_test (tenant_id, rule_code, version_no, input_event, expected_lines, outcome, engine_version) VALUES
+ ('00000000-0000-0000-0000-00000000000a','TRADE_BUY_EQ',1,'{"amount":"1000.00"}','[{"dr":"1100","amount":"1000.00"}]','PASSED','FE-02@0.1.0');
+UPDATE accounting.posting_rule SET status = 'PENDING_APPROVAL' WHERE rule_code = 'TRADE_BUY_EQ';
+UPDATE accounting.posting_rule SET status = 'APPROVED', approval_request_id = 'f0000000-0000-0000-0000-000000000001' WHERE rule_code = 'TRADE_BUY_EQ';
 COMMIT;
 
 -- ---------- Tenant B fixtures ----------
@@ -131,23 +147,30 @@ END $$;
 DO $$
 BEGIN
   PERFORM set_config('app.tenant_id','00000000-0000-0000-0000-00000000000a', true);
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000001', true);
   BEGIN
-    INSERT INTO accounting.journal_batch (tenant_id, batch_id, scheme_id, accounting_date, source_type, posted_by, idempotency_key)
-    VALUES ('00000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','2026-11-19','settlement.trade','10000000-0000-0000-0000-000000000001','T2-unbalanced');
+    INSERT INTO accounting.journal_batch (tenant_id, batch_id, scheme_id, accounting_date, source_type, posted_by, idempotency_key,
+                                          posting_rule_code, posting_rule_version_no)
+    VALUES ('00000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','2026-11-19','settlement.trade','10000000-0000-0000-0000-000000000001','T2-unbalanced',
+            'TRADE_BUY_EQ',1);
     INSERT INTO accounting.journal_line (tenant_id, accounting_date, batch_id, scheme_id, account_code, dr_cr, amount) VALUES
      ('00000000-0000-0000-0000-00000000000a','2026-11-19','50000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','1100','D',1000.00),
      ('00000000-0000-0000-0000-00000000000a','2026-11-19','50000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','1200','C', 999.99);
     SET CONSTRAINTS ALL IMMEDIATE;   -- force the deferred check now
     RAISE EXCEPTION 'T2a FAIL: unbalanced batch accepted';
   EXCEPTION WHEN check_violation THEN
+    IF SQLERRM NOT LIKE 'UNBALANCED_BATCH%' THEN RAISE EXCEPTION 'T2a FAIL: refused for another reason: %', SQLERRM; END IF;
     PERFORM pg_temp.ok('T2a batch out by 0.01 is rejected');
   END;
 END $$;
 
 BEGIN;
 SET LOCAL app.tenant_id = '00000000-0000-0000-0000-00000000000a';
-INSERT INTO accounting.journal_batch (tenant_id, batch_id, scheme_id, accounting_date, source_type, posted_by, idempotency_key)
-VALUES ('00000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','2026-11-19','settlement.trade','10000000-0000-0000-0000-000000000001','T2-balanced');
+SET LOCAL app.user_id = '10000000-0000-0000-0000-000000000001';
+INSERT INTO accounting.journal_batch (tenant_id, batch_id, scheme_id, accounting_date, source_type, posted_by, idempotency_key,
+                                      posting_rule_code, posting_rule_version_no)
+VALUES ('00000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','2026-11-19','settlement.trade','10000000-0000-0000-0000-000000000001','T2-balanced',
+        'TRADE_BUY_EQ',1);
 INSERT INTO accounting.journal_line (tenant_id, accounting_date, batch_id, scheme_id, account_code, dr_cr, amount) VALUES
  ('00000000-0000-0000-0000-00000000000a','2026-11-19','50000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','1100','D',1000.00),
  ('00000000-0000-0000-0000-00000000000a','2026-11-19','50000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','1200','C',1000.00);
@@ -284,38 +307,74 @@ END $$;
 -- =====================================================================
 -- T6  NAV: preparer != approver, one live NAV per date, published NAV immutable
 -- =====================================================================
+-- DDL-003 (Step 16c): the NAV run is a state machine (PRD-011 §4.1); the preparer is the acting
+-- user and the approver the acting human user at APPROVED; results are written while
+-- DATA_COLLECTED; PUBLISHED needs every channel acknowledged and accepted.
 BEGIN;
 SET LOCAL app.tenant_id = '00000000-0000-0000-0000-00000000000a';
+SET LOCAL app.user_id = '10000000-0000-0000-0000-000000000001';
 INSERT INTO nav.nav_run (tenant_id, nav_run_id, scheme_id, nav_date, prepared_by)
 VALUES ('00000000-0000-0000-0000-00000000000a','90000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','2026-11-19','10000000-0000-0000-0000-000000000001');
+UPDATE nav.nav_run SET state = 'DATA_COLLECTED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
 INSERT INTO nav.nav_result (tenant_id, nav_run_id, plan_id, nav_date, total_assets, total_liabilities, units_outstanding, nav_unrounded, nav_per_unit)
 VALUES ('00000000-0000-0000-0000-00000000000a','90000000-0000-0000-0000-000000000001','31000000-0000-0000-0000-000000000001','2026-11-19',
         1000000000.0000, 2500000.0000, 23456789.123456,
         (1000000000.0000 - 2500000.0000) / 23456789.123456,
         round((1000000000.0000 - 2500000.0000) / 23456789.123456, 4));
+UPDATE nav.nav_run SET state = 'CALCULATED', input_manifest = '{"tb":"v1","prices":"set-1"}', engine_version = 'FE-01@0.1.0'
+ WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+INSERT INTO nav.nav_validation (tenant_id, nav_run_id, check_code, outcome)
+VALUES ('00000000-0000-0000-0000-00000000000a','90000000-0000-0000-0000-000000000001','TB_BALANCED','PASS');
+UPDATE nav.nav_run SET state = 'VALIDATED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+UPDATE nav.nav_run SET state = 'PENDING_APPROVAL' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
 COMMIT;
 
 DO $$
 BEGIN
   PERFORM set_config('app.tenant_id','00000000-0000-0000-0000-00000000000a', true);
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000001', true);
   BEGIN
-    UPDATE nav.nav_run SET state = 'APPROVED', approved_by = prepared_by WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+    UPDATE nav.nav_run SET state = 'APPROVED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
     RAISE EXCEPTION 'T6a FAIL: preparer approved own NAV';
-  EXCEPTION WHEN check_violation THEN
-    PERFORM pg_temp.ok('T6a NAV preparer cannot approve');
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM NOT LIKE 'MAKER_CHECKER%' THEN RAISE EXCEPTION 'T6a FAIL: refused for another reason: %', SQLERRM; END IF;
+    PERFORM pg_temp.ok('T6a NAV preparer cannot approve (SOD-02)');
   END;
-  UPDATE nav.nav_run SET state = 'PUBLISHED', approved_by = '10000000-0000-0000-0000-000000000002', approved_at = now()
-   WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000002', true);
+  UPDATE nav.nav_run SET state = 'APPROVED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+  UPDATE nav.nav_run SET state = 'PUBLISHING' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+  INSERT INTO nav.nav_publication (tenant_id, nav_run_id, channel, connection_id, idempotency_key, client_reference)
+  VALUES ('00000000-0000-0000-0000-00000000000a','90000000-0000-0000-0000-000000000001','RTA','4b000000-0000-0000-0000-000000000009',
+          'wf-nav:publish:rta','NAV-20261119-RTA');
+  UPDATE nav.nav_publication SET delivery_state = 'SENT', sent_at = now() WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+  UPDATE nav.nav_publication SET delivery_state = 'ACKNOWLEDGED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+  UPDATE nav.nav_publication SET business_status = 'ACCEPTED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
+  UPDATE nav.nav_run SET state = 'PUBLISHED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
   BEGIN
     UPDATE nav.nav_run SET input_manifest = '{"x":1}' WHERE nav_run_id = '90000000-0000-0000-0000-000000000001';
     RAISE EXCEPTION 'T6b FAIL: published NAV changed';
   EXCEPTION WHEN insufficient_privilege THEN
     PERFORM pg_temp.ok('T6b published NAV run cannot be edited');
   END;
+  -- A second run for the same scheme and date can be prepared, but not approved while the first is live.
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000001', true);
+  INSERT INTO nav.nav_run (tenant_id, nav_run_id, scheme_id, nav_date, run_no, prepared_by)
+  VALUES ('00000000-0000-0000-0000-00000000000a','90000000-0000-0000-0000-000000000002','30000000-0000-0000-0000-000000000001','2026-11-19',2,
+          '10000000-0000-0000-0000-000000000001');
+  UPDATE nav.nav_run SET state = 'DATA_COLLECTED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000002';
+  INSERT INTO nav.nav_result (tenant_id, nav_run_id, plan_id, nav_date, total_assets, total_liabilities, units_outstanding, nav_unrounded, nav_per_unit)
+  VALUES ('00000000-0000-0000-0000-00000000000a','90000000-0000-0000-0000-000000000002','31000000-0000-0000-0000-000000000001','2026-11-19',
+          1000000000.0000, 2500000.0000, 23456789.123456, round((1000000000.0000 - 2500000.0000) / 23456789.123456, 12),
+          round((1000000000.0000 - 2500000.0000) / 23456789.123456, 4));
+  UPDATE nav.nav_run SET state = 'CALCULATED', input_manifest = '{"tb":"v1"}', engine_version = 'FE-01@0.1.0'
+   WHERE nav_run_id = '90000000-0000-0000-0000-000000000002';
+  INSERT INTO nav.nav_validation (tenant_id, nav_run_id, check_code, outcome)
+  VALUES ('00000000-0000-0000-0000-00000000000a','90000000-0000-0000-0000-000000000002','TB_BALANCED','PASS');
+  UPDATE nav.nav_run SET state = 'VALIDATED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000002';
+  UPDATE nav.nav_run SET state = 'PENDING_APPROVAL' WHERE nav_run_id = '90000000-0000-0000-0000-000000000002';
+  PERFORM set_config('app.user_id','10000000-0000-0000-0000-000000000002', true);
   BEGIN
-    INSERT INTO nav.nav_run (tenant_id, scheme_id, nav_date, run_no, state, prepared_by, approved_by)
-    VALUES ('00000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-000000000001','2026-11-19',2,'APPROVED',
-            '10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002');
+    UPDATE nav.nav_run SET state = 'APPROVED' WHERE nav_run_id = '90000000-0000-0000-0000-000000000002';
     RAISE EXCEPTION 'T6c FAIL: second live NAV for same date';
   EXCEPTION WHEN unique_violation THEN
     PERFORM pg_temp.ok('T6c only one live NAV per scheme per date');
