@@ -65,7 +65,9 @@ jobs:
 
   migrations:
     name: Alembic migrations — schema-diff against the reference DDL, round trip, seeds (DBE-003)
-    runs-on: ubuntu-latest
+    # Pinned: Ubuntu 24.04 ships postgresql-client-16 (pg_dump must match the server's major
+    # version); ubuntu-latest moved to 26.04, which does not (first CI run of Step 18).
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
