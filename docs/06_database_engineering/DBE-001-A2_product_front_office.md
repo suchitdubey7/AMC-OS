@@ -931,7 +931,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 5 | `primary_benchmark_id` | uuid | NOT NULL |  |  | 20000000-0000-0000-0000-000000000001 |
 | 6 | `custodian_name` | text | NOT NULL |  |  | Custodian A |
 | 7 | `rta_name` | text | NOT NULL |  |  | CAMS |
-| 8 | `is_fundamental_change` | boolean | NOT NULL | `false` |  | False |
+| 8 | `is_fundamental_change` | boolean | NOT NULL | `false` |  | false |
 | 9 | `status` | text | NOT NULL | `'DRAFT'::text` |  | APPROVED |
 | 10 | `approval_request_id` | uuid | null |  |  | f0000000-0000-0000-0000-000000000004 |
 | 11 | `maker_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000002 |
@@ -1456,7 +1456,7 @@ Schemas: [`product`](#product), [`investment`](#investment), [`portfolio`](#port
 | 3 | `item_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `member_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000002 |
 | 5 | `vote` | text | NOT NULL |  |  | FOR |
-| 6 | `conflict_declared` | boolean | NOT NULL |  |  | False |
+| 6 | `conflict_declared` | boolean | NOT NULL |  |  | false |
 | 7 | `conflict_note` | text | null |  |  | NULL |
 | 8 | `voted_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:04.913315+05:30 |
 

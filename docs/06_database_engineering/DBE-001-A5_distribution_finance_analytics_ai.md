@@ -137,7 +137,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 7 | `rta_amount` | numeric(24,4) | NOT NULL |  |  | 990.0000 |
 | 8 | `difference` | numeric(24,4) | NOT NULL |  |  | 10.0000 |
 | 9 | `tolerance_amount` | numeric(24,4) | NOT NULL |  |  | 5.0000 |
-| 10 | `exceeds_tolerance` | boolean | NOT NULL |  |  | True |
+| 10 | `exceeds_tolerance` | boolean | NOT NULL |  |  | true |
 | 11 | `break_id` | uuid | null |  |  | d5000000-0000-0000-0000-0000000000c5 |
 | 12 | `compared_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.027948+05:30 |
 
@@ -1153,7 +1153,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 4 | `rule_code` | text | NOT NULL |  |  | DRAFT_RULE |
 | 5 | `definition` | jsonb | NOT NULL |  |  | {} |
 | 6 | `funding_source` | text | NOT NULL |  |  | AMC |
-| 7 | `is_regulatory` | boolean | NOT NULL |  |  | False |
+| 7 | `is_regulatory` | boolean | NOT NULL |  |  | false |
 | 8 | `valid_period` | daterange | NOT NULL |  |  | [2026-03-01,) |
 | 9 | `status` | text | NOT NULL | `'DRAFT'::text` |  | DRAFT |
 | 10 | `maker_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000005 |
@@ -2490,7 +2490,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 3 | `version_no` | integer | NOT NULL |  |  | 1 |
 | 4 | `section_code` | text | NOT NULL |  |  | PNL |
 | 5 | `commentary` | text | NOT NULL |  |  | Revenue up on higher AUM |
-| 6 | `ai_drafted` | boolean | NOT NULL | `false` |  | True |
+| 6 | `ai_drafted` | boolean | NOT NULL | `false` |  | true |
 | 7 | `author_user_id` | uuid | null |  |  | 10000000-0000-0000-0000-000000000007 |
 | 8 | `written_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.158432+05:30 |
 
@@ -2806,7 +2806,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 2 | `export_id` | uuid | NOT NULL | `gen_random_uuid()` |  | d5000000-0000-0000-0000-000000003201 |
 | 3 | `period_month` | date | NOT NULL |  |  | 2026-11-01 |
 | 4 | `export_seq` | integer | NOT NULL |  |  | 1 |
-| 5 | `is_final` | boolean | NOT NULL |  |  | False |
+| 5 | `is_final` | boolean | NOT NULL |  |  | false |
 | 6 | `control_amount` | numeric(26,4) | NOT NULL |  |  | 150000.0000 |
 | 7 | `control_record_count` | integer | NOT NULL |  |  | 2 |
 | 8 | `load_run_id` | uuid | null |  |  | d5000000-0000-0000-0000-000000003101 |
@@ -3075,7 +3075,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 3 | `version_no` | integer | NOT NULL |  |  | 2 |
 | 4 | `state` | text | NOT NULL | `'OPEN'::text` |  | CLOSED |
 | 5 | `restatement_reason` | text | null |  |  | D10 reopened November for a late accrual |
-| 6 | `is_provisional` | boolean | NOT NULL | `false` |  | False |
+| 6 | `is_provisional` | boolean | NOT NULL | `false` |  | false |
 | 7 | `provisional_reason` | text | null |  |  | NULL |
 | 8 | `input_manifest` | jsonb | null |  |  | {"d10":"acc-run-11b"} |
 | 9 | `created_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000001 |
@@ -4117,7 +4117,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 6 | `grain` | text | NOT NULL |  |  | day,scheme |
 | 7 | `owner_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000006 |
 | 8 | `valid_period` | daterange | NOT NULL |  |  | [2026-01-01,) |
-| 9 | `is_regulatory` | boolean | NOT NULL | `false` |  | False |
+| 9 | `is_regulatory` | boolean | NOT NULL | `false` |  | false |
 | 10 | `status` | text | NOT NULL | `'DRAFT'::text` |  | APPROVED |
 | 11 | `maker_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000001 |
 | 12 | `approved_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000006 |
@@ -4663,7 +4663,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 7 | `document_id` | uuid | null |  |  | NULL |
 | 8 | `effective_date` | date | null |  |  | NULL |
 | 9 | `extracted_at` | timestamp with time zone | NOT NULL |  |  | 2026-12-12T20:25:06.291377+05:30 |
-| 10 | `is_public_regulatory` | boolean | NOT NULL | `false` |  | True |
+| 10 | `is_public_regulatory` | boolean | NOT NULL | `false` |  | true |
 | 11 | `content_hash` | bytea | NOT NULL |  |  | (bytea, 32 bytes) |
 | 12 | `status` | text | NOT NULL | `'DRAFT'::text` |  | DRAFT |
 | 13 | `maker_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000005 |
@@ -4765,7 +4765,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 9 | `model_ref` | text | null |  |  | NULL |
 | 10 | `model_version_no` | integer | null |  |  | NULL |
 | 11 | `gate_code` | text | NOT NULL |  |  | GOLDEN_SET |
-| 12 | `passed` | boolean | NOT NULL |  |  | True |
+| 12 | `passed` | boolean | NOT NULL |  |  | true |
 | 13 | `measured_value` | numeric(30,10) | null |  |  | NULL |
 | 14 | `evidence_ref` | text | NOT NULL |  |  | ev-1 |
 | 15 | `recorded_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000009 |
@@ -4801,7 +4801,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 5 | `golden_set_ref` | text | NOT NULL |  |  | gs-recon-1 |
 | 6 | `gate_definition` | jsonb | NOT NULL |  |  | {"gates":["GOLDEN_SET","LEAKAGE"]} |
 | 7 | `gate_codes` | text[] | NOT NULL |  |  | ["GOLDEN_SET","LEAKAGE"] |
-| 8 | `synthetic_only` | boolean | NOT NULL | `true` |  | True |
+| 8 | `synthetic_only` | boolean | NOT NULL | `true` |  | true |
 | 9 | `status` | text | NOT NULL | `'DRAFT'::text` |  | APPROVED |
 | 10 | `maker_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000005 |
 | 11 | `approved_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000004 |
@@ -4897,7 +4897,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 4 | `message_seq` | integer | NOT NULL |  |  | 2 |
 | 5 | `user_id` | uuid | null |  |  | 10000000-0000-0000-0000-000000000005 |
 | 6 | `rating` | smallint | null |  |  | NULL |
-| 7 | `flags_error` | boolean | NOT NULL | `false` |  | True |
+| 7 | `flags_error` | boolean | NOT NULL | `false` |  | true |
 | 8 | `correct_source` | text | null |  |  | custodian statement 1 Dec |
 | 9 | `comment` | text | null |  |  | NULL |
 | 10 | `created_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.315697+05:30 |
@@ -5061,7 +5061,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 4 | `role` | text | NOT NULL |  |  | USER |
 | 5 | `content` | text | NOT NULL |  |  | Why is break 12 open? |
 | 6 | `content_hash` | bytea | NOT NULL |  |  | (bytea, 32 bytes) |
-| 7 | `pii_masked` | boolean | NOT NULL |  |  | True |
+| 7 | `pii_masked` | boolean | NOT NULL |  |  | true |
 | 8 | `created_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:06.281207+05:30 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, session_id, message_seq)`
@@ -5297,7 +5297,7 @@ Schemas: [`distribution`](#distribution), [`finance`](#finance), [`analytics`](#
 | 14 | `created_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000009 |
 | 15 | `decided_at` | timestamp with time zone | null |  |  | NULL |
 | 16 | `decision_note` | text | null |  |  | NULL |
-| 17 | `edited` | boolean | NOT NULL | `false` |  | False |
+| 17 | `edited` | boolean | NOT NULL | `false` |  | false |
 | 18 | `changed_fields` | text[] | NOT NULL | `'{}'::text[]` |  | [] |
 | 19 | `updated_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:06.26973+05:30 |
 | 20 | `row_version` | integer | NOT NULL | `1` |  | 1 |

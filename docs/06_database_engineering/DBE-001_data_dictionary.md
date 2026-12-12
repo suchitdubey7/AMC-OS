@@ -15,7 +15,7 @@ This document is the data dictionary of AMC OS: for every table and view that th
 
 The column-level detail is in five annexes, one per schema group, **generated** from the PostgreSQL catalogue so that it cannot drift from the DDL. This document holds what the catalogue cannot hold: the rules that assign classification, retention class, audit rule and time model to each table (§4), the completeness check against DA-001 (§7), and the gaps (§8).
 
-**Builds on Draft documents:** DA-001 v0.9 and its ERD annexes, DDL-000 … DDL-005 and DBT-000 … DBT-005 (all merged to `main`, all Draft), PRD-001, PRD-002, PRD-006, PRD-010, PRD-013, PRD-014, PRD-016, INT-001, EA-005, EA-007 — allowed by owner decision D-3 ([GOV-008](../00_governance/GOV-008_build_loop.md) §2 rule 3). Nothing used here is Approved.
+**Builds on Draft documents:** DA-001 v0.9 and its ERD annexes, DDL-000 … DDL-005 and DBT-000 … DBT-005 (all merged to `main`, all Draft), PRD-001, PRD-002, PRD-006, PRD-010, PRD-012, PRD-013, PRD-014, PRD-015, PRD-016, PRD-017, INT-001, EA-005, EA-007 — allowed by owner decision D-3 ([GOV-008](../00_governance/GOV-008_build_loop.md) §2 rule 3). Nothing used here is Approved.
 
 **Status of every decision in this document:** **[DES]** — a design proposal for the owner (interim ARB), unless another label is shown. No regulatory fact is stated here. Every retention **period** is **[VAL — REG-001, Step 25]**: this document assigns each table a retention **class** only, as DA-001 §7 and M17 require. No business rule is set here.
 
@@ -119,14 +119,14 @@ Each table gets one classification, one retention class, one audit rule and one 
 | --- | --- | --- | --- |
 | C1 | The DDL itself fixes `data_classification = 'RESTRICTED_PII'` on the table | `RESTRICTED_PII` | 13 |
 | C2 | The table has a personal-data column: `*_ciphertext`, `*_hmac`, `pan_last4`, `account_last4`, `email`, `display_name`, `external_subject` (a user's sign-in identity), `client_ip`, `prospect_name`, `ifsc`, `folio_number`, `euin`, `arn`, `residency`, `fatca_reportable`, `tax_status`, or `distribution.distributor.name` (individual distributors, M22) | `RESTRICTED_PII` | 7 |
-| C3 | Any other tenant table in `investor` whose rows are about a folio or an investor (personal data under the DPDP Act even without a name in it **[VAL — DPO]**). Not `investor.load_run` (provenance), `investor.code_map` (RTA code mapping), `investor.purpose` (the purpose list) or `investor.flow_batch` (scheme-level totals) and their history tables, which go to C5 | `RESTRICTED_PII` | 37 |
+| C3 | Any other tenant table in `investor` whose rows are about a folio or an investor (personal data under the DPDP Act even without a name in it **[VAL — DPO]**). Not `investor.load_run` (provenance), `investor.code_map` (RTA code mapping), `investor.purpose` (the purpose list), `investor.flow_batch` (scheme-level totals) or `investor.platform_file` (tracking of files sent to MF platforms; the file itself is in `operations.outbound_file`) and their history and attempt tables, which go to C5 | `RESTRICTED_PII` | 33 |
 | C6 | A history, closure, version or attempt table takes the stricter of its own classification and its parent's (for example `distribution.euin_closure`, `distribution.distributor_history`) | parent's, if stricter | 3 |
 | C4 | No tenant column: product-level lists shipped with a release (M3) and records of the cell itself | `INTERNAL` | 138 |
-| C5 | Every other tenant table, and `platform.tenant` | `CONFIDENTIAL` | 493 |
+| C5 | Every other tenant table, and `platform.tenant` | `CONFIDENTIAL` | 497 |
 
-Totals: `RESTRICTED_PII` 60 (59 tables and the view `investor.unit_balance`), `CONFIDENTIAL` 493, `INTERNAL` 138, `PUBLIC` 0. No table is `PUBLIC`: even published data (a published NAV, a scheme document) sits in tables that also hold unpublished rows. Single **rows** can carry their own classification where the DDL has a `data_classification` column (the `master` versions, `documents.document`), which may be lower than the table's.
+Totals: `RESTRICTED_PII` 56 (55 tables and the view `investor.unit_balance`), `CONFIDENTIAL` 497, `INTERNAL` 138, `PUBLIC` 0. No table is `PUBLIC`: even published data (a published NAV, a scheme document) sits in tables that also hold unpublished rows. Single **rows** can carry their own classification where the DDL has a `data_classification` column (the `master` versions, `documents.document`), which may be lower than the table's.
 
-`audit.audit_event` and `identity.session` are `RESTRICTED_PII` because they hold the user's IP address (`client_ip`), which is personal data of staff. `audit.access_log` is `CONFIDENTIAL`. DA-001 M22 forbids unmasked personal data in audit **images** (the before / after JSON); the DBT check that proves this is not written yet (§8 G4).
+`audit.audit_event` and `identity.session` are `RESTRICTED_PII` because they hold the user's IP address (`client_ip`), which is personal data of staff. `audit.access_log` is `CONFIDENTIAL`. This differs from DA-001 M22, which says personal data is held only in `investor`, `distribution` and `identity`, encrypted with tenant keys, and from DM-19, which relies on the audit trail holding no readable personal data when a tenant's keys are destroyed at exit: `client_ip` is plain `inet`. §8 G11 and owner question **Q106** ask whether staff IP addresses are masked, encrypted or exempt; §9 lists the DA-001 change. DA-001 M22 also forbids unmasked personal data in audit **images** (the before / after JSON); the DBT check that proves this is not written yet (§8 G4).
 
 ### 4.2 Retention classes (DA-001 §7, M17)
 
@@ -161,12 +161,12 @@ Where two classes could apply (for example an investor complaint is both an inve
 
 | Rule | Condition | Audit rule | Meaning | Tables |
 | --- | --- | --- | --- | --- |
-| U1 | Classification `RESTRICTED_PII` | `ACCESS` | Changes as for `FULL` or `EVENT`, **and every read** is logged in `audit.access_log` | 60 (59 tables and the view `investor.unit_balance`, whose reads show personal data) |
-| U2 | Time model IO, LOG or M3, or an insert-only trigger (`platform.tg_immutable`) | `EVENT` | The row itself is the record; the database refuses update and delete | 407 |
-| U3 | Any other table | `FULL` | Before and after images through the audit write function (EA-003 B8) | 216 |
+| U1 | Classification `RESTRICTED_PII` | `ACCESS` | Changes as for `FULL` or `EVENT`, **and every read** is logged in `audit.access_log` | 56 (55 tables and the view `investor.unit_balance`, whose reads show personal data) |
+| U2 | Time model IO, LOG or M3, or an insert-only trigger (`platform.tg_immutable`) | `EVENT` | The row itself is the record; the database refuses update and delete | 410 |
+| U3 | Any other table | `FULL` | Before and after images through the audit write function (EA-003 B8) | 217 |
 | U4 | Other views (8 of the 9) | — | A view holds no rows; its base tables are audited. A view still shows a retention class: that of the records it shows | 8 |
 
-`ACCESS` on all 60 `RESTRICTED_PII` tables and views means every read of investor data, and of the audit trail itself (it holds staff IP addresses), is logged. That is the strict reading of DA-001 §7; it has a cost in log volume, so it is owner question **Q104** (§8).
+`ACCESS` on all 56 `RESTRICTED_PII` tables and views means every read of investor data, and of the audit trail itself (it holds staff IP addresses), is logged. That is the strict reading of DA-001 §7; it has a cost in log volume, so it is owner question **Q104** (§8).
 
 ### 4.4 Time model (DA-001 §3.1)
 
@@ -698,11 +698,11 @@ Every table and view, with its annex entry. Columns: kind, time model, classific
 | [`investor.payout`](DBE-001-A4_operations_workflow_documents_investor.md#investorpayout) | table | SM | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 16 | fixture |
 | [`investor.payout_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorpayout_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 7 | fixture |
 | [`investor.payout_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investorpayout_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
-| [`investor.platform_file`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file) | table | SM | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 19 | fixture |
-| [`investor.platform_file_attempt`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_attempt) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 10 | illustrative |
-| [`investor.platform_file_business_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_business_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 7 | fixture |
+| [`investor.platform_file`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file) | table | SM | CONFIDENTIAL | INVESTOR_RECORD | FULL | 19 | fixture |
+| [`investor.platform_file_attempt`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_attempt) | table | LOG | CONFIDENTIAL | INVESTOR_RECORD | EVENT | 10 | illustrative |
+| [`investor.platform_file_business_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_business_history) | table | LOG | CONFIDENTIAL | INVESTOR_RECORD | EVENT | 7 | fixture |
 | [`investor.platform_file_business_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_business_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
-| [`investor.platform_file_delivery_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_delivery_history) | table | LOG | RESTRICTED_PII | INVESTOR_RECORD | ACCESS | 7 | fixture |
+| [`investor.platform_file_delivery_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_delivery_history) | table | LOG | CONFIDENTIAL | INVESTOR_RECORD | EVENT | 7 | fixture |
 | [`investor.platform_file_delivery_transition`](DBE-001-A4_operations_workflow_documents_investor.md#investorplatform_file_delivery_transition) | table | M3 | INTERNAL | PRODUCT_DEFINITION | EVENT | 3 | fixture |
 | [`investor.purpose`](DBE-001-A4_operations_workflow_documents_investor.md#investorpurpose) | table | VR | CONFIDENTIAL | INVESTOR_RECORD | FULL | 12 | fixture |
 | [`investor.purpose_history`](DBE-001-A4_operations_workflow_documents_investor.md#investorpurpose_history) | table | LOG | CONFIDENTIAL | INVESTOR_RECORD | EVENT | 8 | fixture |
@@ -948,21 +948,22 @@ For 19 tables the code read from the built triggers differs from DA-001 §4. The
 | # | Gap | Closed by |
 | --- | --- | --- |
 | G1 | Retention **periods** for all 18 classes | REG-001 (Step 25) **[VAL]** |
-| G2 | Whether every read of `RESTRICTED_PII` tables is logged (`ACCESS` on all 60, rule U1 with C2, C3, C6), including the audit trail and the 37 investor tables that hold no name | Owner question **Q104** |
+| G2 | Whether every read of `RESTRICTED_PII` tables is logged (`ACCESS` on all 56, rule U1 with C2, C3, C6), including the audit trail and the 33 investor tables that hold no name | Owner question **Q104** |
 | G3 | 186 tables and views have only an illustrative example | Later DBT tests; the generator picks fixtures up automatically |
 | G4 | No DBT check yet proves that audit images, event payloads and AI logs hold no unmasked personal data (DA-001 M22) | Step 18 (referential-integrity and data tests) |
-| G5 | The personal-data column list of rule C2 goes by column name, not a scan of values; a personal-data column with a name not on the list would be missed and its example shown unmasked | Add a `COMMENT ON COLUMN … 'PII'` convention in the Step 18 migrations and let the generator read it **[DES]** |
+| G5 | The personal-data column list of rule C2 goes by column name, not a scan of values; a personal-data column with a name not on the list would be missed and its example shown unmasked. Known cases today: `distribution.external_identifier.value` (an RTA broker code of a distributor, who may be an individual) and `platform.notification_channel.address` (an e-mail address, which may be a person's own; DA-001 §4.1 intends role mailboxes) | Add a `COMMENT ON COLUMN … 'PII'` convention in the Step 18 migrations and let the generator read it **[DES]** |
 | G6 | Index strategy, partition plan and capacity | DBE-002 (Step 19) |
 | G7 | JSON Schemas of the INT-001 canonical families (DA-001 §10 G6) | Owner: `contracts/schemas/` is owner-only; the column lists they need are now in the annexes |
 | G8 | The retention-class list (§4.2) is a proposal | Owner question **Q105** |
 | G9 | Corporate distributors are classed with individual ones (`distribution.distributor`, rule C2) because one table holds both | Accept the over-classification **[DES]**, or split the name column by distributor type in a later migration |
 | G10 | The annex ID form `DBE-001-A1` … `A5` is not defined in GOV-001 §2 (review STEP-17 round 1, finding 7) | Owner: add an annex-suffix rule to GOV-001 §2 (owner-only file) |
+| G11 | `audit.audit_event.client_ip` and `identity.session.client_ip` hold staff IP addresses unencrypted, against DA-001 M22 and DM-19 (review STEP-17 round 2, finding 1) | Owner question **Q106**; DA-001 revision (§9) |
 
 ## 9. Effects on other documents
 
 | Document | Change | When |
 | --- | --- | --- |
-| DA-001 | §10 G7 closed by this document; §4 to add the 34 tables of §7.2 and take the 19 time-model codes of §7.4 | Next DA-001 revision |
+| DA-001 | §10 G7 closed by this document; §4 to add the 34 tables of §7.2 and take the 19 time-model codes of §7.4; M22 to say how staff IP addresses in `audit` and `identity.session` are treated (G11, Q106) | Next DA-001 revision |
 | REG-001 (Step 25) | Set a period for each of the 18 retention classes of §4.2 | Step 25 |
 | Step 18 (migrations) | Regenerate the annexes in CI as a schema-diff check; add the column-comment convention of G5 | Step 18 (CI is owner-only) |
 | DBE-002 (Step 19) | Index and partition strategy from the annexes' index and partition rows | Step 19 |

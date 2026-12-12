@@ -36,7 +36,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | 1 | `tenant_id` | uuid | NOT NULL |  |  | 00000000-0000-0000-0000-00000000000a |
 | 2 | `calendar_code` | text | NOT NULL |  |  | NSE_EQ |
 | 3 | `cal_date` | date | NOT NULL |  |  | 2026-12-25 |
-| 4 | `is_business_day` | boolean | NOT NULL |  |  | False |
+| 4 | `is_business_day` | boolean | NOT NULL |  |  | false |
 | 5 | `description` | text | null |  |  | holiday (corrected) |
 | 6 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:04.546736+05:30 |
 | 7 | `superseded_at` | timestamp with time zone | null |  |  | NULL |
@@ -1134,7 +1134,7 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | 5 | `display_name` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 6 | `employee_code` | text | null |  |  | NULL |
 | 7 | `status` | text | NOT NULL | `'ACTIVE'::text` |  | ACTIVE |
-| 8 | `is_service_identity` | boolean | NOT NULL | `false` |  | False |
+| 8 | `is_service_identity` | boolean | NOT NULL | `false` |  | false |
 | 9 | `created_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:04.221197+05:30 |
 | 10 | `updated_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:04.221197+05:30 |
 | 11 | `row_version` | integer | NOT NULL | `1` |  | 1 |
@@ -1275,8 +1275,8 @@ Schemas: [`platform`](#platform), [`identity`](#identity), [`audit`](#audit), [`
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `permission_code` | text | NOT NULL |  |  | oms.order.release |
 | 2 | `description` | text | NOT NULL |  |  | Release orders |
-| 3 | `is_approval` | boolean | NOT NULL | `false` |  | False |
-| 4 | `ai_forbidden` | boolean | NOT NULL | `false` |  | False |
+| 3 | `is_approval` | boolean | NOT NULL | `false` |  | false |
+| 4 | `ai_forbidden` | boolean | NOT NULL | `false` |  | false |
 
 - **Primary key:** `PRIMARY KEY (permission_code)`
 - **Foreign keys:** none

@@ -11,6 +11,17 @@ Usage (from the repository root):
   python3 docs/06_database_engineering/tools/dbe001_generate.py \
       --psql "psql -h /tmp -U postgres -d amcos" \
       --origin-dir <dir with after_DDL-00n.txt table lists>   # optional, see DBE-001 §3
+
+The --origin-dir lists ("First created in") come from a second, empty database on which the DDL
+files are applied one at a time, listing the tables and views after each:
+  createdb amcos_origin
+  for f in database/ddl/*.sql; do
+    psql -d amcos_origin -v ON_ERROR_STOP=1 -q -f "$f"
+    psql -d amcos_origin -At -c "SELECT n.nspname||'.'||c.relname FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p','v','m')
+        AND NOT c.relispartition AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast')
+        ORDER BY 1" > "$DIR/after_$(basename "$f" .sql | cut -d_ -f1).txt"
+  done
 Writes docs/06_database_engineering/DBE-001-A1 … A5 and prints the table index (Markdown)
 for DBE-001 §6 and the completeness counts for §7 on standard output.
 """
@@ -64,7 +75,7 @@ PII_COLUMN = re.compile(r"(_ciphertext$|_hmac$|^pan_last4$|^account_last4$|^emai
                         r"|^prospect_name$|^ifsc$|^folio_number$|^euin$|^arn$|^client_ip$|^residency$"
                         r"|^fatca_reportable$|^tax_status$)")
 # investor tables that hold no row about a person: configuration, provenance and scheme-level totals (rule C3).
-INVESTOR_NOT_PERSONAL = {"load_run", "code_map", "purpose", "flow_batch"}
+INVESTOR_NOT_PERSONAL = {"load_run", "code_map", "purpose", "flow_batch", "platform_file"}
 CHILD_SUFFIXES = ("_history", "_closure", "_version", "_attempt")
 CLS_ORDER = {"PUBLIC": 0, "INTERNAL": 1, "CONFIDENTIAL": 2, "RESTRICTED_PII": 3}
 # Individual distributors' and EUIN holders' names (M22): plain-text name of a distributor.
@@ -201,7 +212,7 @@ def root_of(name: str) -> str:
     prev = None
     while prev != name:
         prev = name
-        for suf in ("_closure", "_transition", "_history", "_version", "_business", "_delivery"):
+        for suf in ("_closure", "_transition", "_history", "_version", "_business", "_delivery", "_attempt"):
             if name.endswith(suf):
                 name = name[: -len(suf)]
                 break
@@ -324,6 +335,8 @@ def show_value(col, v) -> str:
     if col["type"] == "bytea":
         hexs = str(v)[2:] if str(v).startswith("\\x") else str(v)
         return f"(bytea, {len(hexs) // 2} bytes)"
+    if isinstance(v, bool):
+        return str(v).lower()
     if isinstance(v, (dict, list)):
         v = json.dumps(v, separators=(",", ":"))
     s = str(v)

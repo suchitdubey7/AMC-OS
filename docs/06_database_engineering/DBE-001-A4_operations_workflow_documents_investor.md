@@ -165,7 +165,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 4 | `item_code` | text | NOT NULL |  |  | NAV_PUBLISHED |
 | 5 | `description` | text | NOT NULL |  |  | NAV published |
 | 6 | `owner_department` | text | NOT NULL |  |  | DEP-07 |
-| 7 | `is_critical` | boolean | NOT NULL |  |  | True |
+| 7 | `is_critical` | boolean | NOT NULL |  |  | true |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, checklist_id, version_no, item_code)`
 - **Foreign keys:** `FOREIGN KEY (tenant_id, checklist_id, version_no) REFERENCES operations.checklist_definition(tenant_id, checklist_id, version_no)`
@@ -584,7 +584,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 3 | `business_date` | date | NOT NULL |  |  | 2026-12-01 |
 | 4 | `source_module` | text | NOT NULL |  |  | D12 |
 | 5 | `category` | text | NOT NULL |  |  | MINOR |
-| 6 | `is_critical` | boolean | NOT NULL |  |  | False |
+| 6 | `is_critical` | boolean | NOT NULL |  |  | false |
 | 7 | `object_type` | text | null |  |  | NULL |
 | 8 | `object_id` | uuid | null |  |  | NULL |
 | 9 | `dead_letter_ref` | uuid | null |  |  | NULL |
@@ -749,7 +749,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 6 | `calendar_code` | text | NOT NULL |  |  | NSE_EQ |
 | 7 | `window_start` | time without time zone | NOT NULL |  |  | 07:00:00 |
 | 8 | `window_end` | time without time zone | NOT NULL |  |  | 09:00:00 |
-| 9 | `is_critical` | boolean | NOT NULL |  |  | True |
+| 9 | `is_critical` | boolean | NOT NULL |  |  | true |
 | 10 | `owner_department` | text | NOT NULL |  |  | DEP-06 |
 | 11 | `approval_request_id` | uuid | NOT NULL |  |  | d4000000-0000-0000-0000-0000000000a5 |
 
@@ -2155,7 +2155,7 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | 9 | `account_last4` | character(4) | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 10 | `ifsc` | text | NOT NULL |  | yes | (masked: personal data, DA-001 M22) |
 | 11 | `account_type` | text | NOT NULL |  |  | SAVINGS |
-| 12 | `is_default_payout` | boolean | NOT NULL |  |  | True |
+| 12 | `is_default_payout` | boolean | NOT NULL |  |  | true |
 | 13 | `verification_status` | text | NOT NULL |  |  | VERIFIED |
 | 14 | `load_run_id` | uuid | null |  |  | d4000000-0000-0000-0000-000000000101 |
 | 15 | `source_system` | text | NOT NULL | `'AMC_OS_MANUAL'::text` |  | CAMS |
@@ -3610,9 +3610,9 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Time model | SM *(state-machine trigger (rule T7))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | business date: `business_date` |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | FULL *(changeable row: before / after images (rule U3))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -3653,9 +3653,9 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Time model | LOG *(insert-only, log-shaped (rule T8))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (illustrative) |
@@ -3689,9 +3689,9 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Time model | LOG *(state history written by trigger (rule T3))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |
@@ -3747,9 +3747,9 @@ Schemas: [`operations`](#operations), [`workflow`](#workflow), [`documents`](#do
 | Time model | LOG *(state history written by trigger (rule T3))* |
 | Tenant ownership | `tenant_id`, first column of the primary key; RLS enabled and forced |
 | Effective date | none (system timestamps only) |
-| Data classification | RESTRICTED_PII *(investor record linked to a person (rule C3))* |
+| Data classification | CONFIDENTIAL *(tenant business data (rule C5))* |
 | Retention class | INVESTOR_RECORD — period **[VAL — REG-001]** *(owning schema (rule R1))* |
-| Audit rule | ACCESS *(RESTRICTED_PII (rule U1))* |
+| Audit rule | EVENT *(insert-only: the row is the record (rule U2))* |
 | Partitioning | not partitioned |
 
 | # | Column | Data type | Null | Default | Personal data | Example (DBT fixture) |

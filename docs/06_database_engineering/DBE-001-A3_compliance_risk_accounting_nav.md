@@ -1388,7 +1388,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 6 | `timing` | text | NOT NULL |  |  | PRE |
 | 7 | `valid_period` | daterange | NOT NULL |  |  | [2026-01-01,) |
 | 8 | `status` | text | NOT NULL | `'DRAFT'::text` |  | DRAFT |
-| 9 | `tests_passed` | boolean | NOT NULL | `false` |  | False |
+| 9 | `tests_passed` | boolean | NOT NULL | `false` |  | false |
 | 10 | `author_user_id` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000004 |
 | 11 | `approval_request_id` | uuid | null |  |  | NULL |
 | 12 | `approved_by` | uuid | null |  |  | NULL |
@@ -1646,7 +1646,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 5 | `model_id` | uuid | NOT NULL |  |  | d1000000-0000-0000-0000-000000000001 |
 | 6 | `model_version_no` | integer | NOT NULL |  |  | 1 |
 | 7 | `metric_value` | numeric(30,10) | NOT NULL |  |  | 5.2000000000 |
-| 8 | `is_interpolated` | boolean | NOT NULL | `false` |  | False |
+| 8 | `is_interpolated` | boolean | NOT NULL | `false` |  | false |
 | 9 | `recorded_at` | timestamp with time zone | NOT NULL | `clock_timestamp()` |  | 2026-12-12T20:25:05.292097+05:30 |
 
 - **Primary key:** `PRIMARY KEY (tenant_id, risk_run_id, metric_code, scope_key)`
@@ -2323,7 +2323,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 6 | `account_name` | text | NOT NULL |  |  | Investments - Equity |
 | 7 | `account_class` | text | NOT NULL |  |  | ASSET |
 | 8 | `normal_balance` | character(1) | NOT NULL |  |  | D |
-| 9 | `is_postable` | boolean | NOT NULL | `true` |  | True |
+| 9 | `is_postable` | boolean | NOT NULL | `true` |  | true |
 | 10 | `parent_code` | text | null |  |  | NULL |
 | 11 | `statement_line` | text | null |  |  | NULL |
 | 12 | `approval_request_id` | uuid | NOT NULL |  |  | f0000000-0000-0000-0000-000000000001 |
@@ -2496,7 +2496,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 4 | `accounting_date` | date | NOT NULL |  |  | 2026-11-19 |
 | 5 | `source_type` | text | NOT NULL |  |  | settlement.trade |
 | 6 | `source_id` | uuid | null |  |  | NULL |
-| 7 | `is_manual` | boolean | NOT NULL | `false` |  | False |
+| 7 | `is_manual` | boolean | NOT NULL | `false` |  | false |
 | 8 | `reverses_batch_id` | uuid | null |  |  | NULL |
 | 9 | `approval_request_id` | uuid | null |  |  | NULL |
 | 10 | `posted_by` | uuid | NOT NULL |  |  | 10000000-0000-0000-0000-000000000001 |
@@ -3227,7 +3227,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 14 | `checked_at` | timestamp with time zone | null |  |  | 2026-12-12T20:25:05.352331+05:30 |
 | 15 | `decided_value` | numeric(24,8) | null |  |  | 87.50000000 |
 | 16 | `committee_decision_ref` | text | null |  |  | VC/2026/11/07 |
-| 17 | `deviation_from_agency` | boolean | null |  |  | True |
+| 17 | `deviation_from_agency` | boolean | null |  |  | true |
 | 18 | `decided_by` | uuid | null |  |  | 10000000-0000-0000-0000-000000000002 |
 | 19 | `decided_at` | timestamp with time zone | null |  |  | 2026-12-12T20:25:05.355181+05:30 |
 | 20 | `approval_request_id` | uuid | null |  |  | f0000000-0000-0000-0000-0000000000a4 |
@@ -3362,7 +3362,7 @@ Schemas: [`compliance`](#compliance), [`risk`](#risk), [`accounting`](#accountin
 | 5 | `price_type` | text | NOT NULL |  |  | CLOSE |
 | 6 | `price` | numeric(24,8) | NOT NULL |  |  | 1500.30000000 |
 | 7 | `yield_pct` | numeric(12,8) | null |  |  | NULL |
-| 8 | `is_validated` | boolean | NOT NULL | `false` |  | False |
+| 8 | `is_validated` | boolean | NOT NULL | `false` |  | false |
 | 9 | `validation_flags` | text[] | NOT NULL | `'{}'::text[]` |  | [] |
 | 10 | `loaded_at` | timestamp with time zone | NOT NULL | `now()` |  | 2026-12-12T20:25:05.335781+05:30 |
 | 11 | `load_run_id` | uuid | null |  |  | NULL |
