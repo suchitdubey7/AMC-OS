@@ -429,6 +429,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--psql", required=True)
     ap.add_argument("--origin-dir", type=Path)
+    ap.add_argument("--doc-version", default="0.2", help="front-matter version of the annexes")
+    ap.add_argument("--date", default="2026-12-13", help="front-matter last_updated of the annexes")
     a = ap.parse_args()
 
     cat = json.loads(run_psql(a.psql, (Path(__file__).parent / "catalogue.sql").read_text()))
@@ -602,11 +604,11 @@ def main() -> int:
             f"id: DBE-001-{gid}",
             f"title: Data dictionary annex {gid} — {title}",
             "status: Draft",
-            "version: 0.1",
+            f"version: {a.doc_version}",
             "owner: Data Architect",
             "approver: Project owner (interim ARB)",
             "work_package: WP4",
-            "last_updated: 2026-12-12",
+            f"last_updated: {a.date}",
             "---",
             "",
             f"# DBE-001-{gid} — Data dictionary: {title}",

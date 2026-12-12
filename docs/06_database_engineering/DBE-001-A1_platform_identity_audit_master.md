@@ -2,7 +2,7 @@
 id: DBE-001-A1
 title: Data dictionary annex A1 — Platform, identity, audit and master data (D01, D16)
 status: Draft
-version: 0.1
+version: 0.2
 owner: Data Architect
 approver: Project owner (interim ARB)
 work_package: WP4

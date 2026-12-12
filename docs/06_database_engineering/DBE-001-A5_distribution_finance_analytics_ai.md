@@ -2,7 +2,7 @@
 id: DBE-001-A5
 title: Data dictionary annex A5 — Distribution, finance, analytics, AI (D14–D17)
 status: Draft
-version: 0.1
+version: 0.2
 owner: Data Architect
 approver: Project owner (interim ARB)
 work_package: WP4

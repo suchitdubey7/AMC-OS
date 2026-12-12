@@ -77,7 +77,10 @@ LANGUAGE sql AS $$
      WHERE c.relkind IN ('r','p') AND NOT c.relispartition
        AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast','public')
        AND a.attnum > 0 AND NOT a.attisdropped AND a.attname LIKE '%\_id' AND a.attname <> 'tenant_id'
-       AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype IN ('f','p') AND a.attnum = ANY (k.conkey))
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'f' AND a.attnum = ANY (k.conkey))
+       -- a table's own key column (the only non-tenant primary-key column) is not a reference
+       AND NOT (a.attnum = ANY (SELECT unnest(k.conkey) FROM pg_constraint k WHERE k.conrelid = c.oid AND k.contype = 'p')
+                AND regexp_replace(a.attname, '_id$', '') = c.relname)
   )
   SELECT cols.s || '.' || cols.t, cols.col, cols.s || '.' || c2.relname,
          coalesce((SELECT z.attname::text FROM pg_attribute z WHERE z.attrelid = c2.oid AND z.attname = cols.col AND NOT z.attisdropped),
@@ -123,14 +126,31 @@ CREATE OR REPLACE FUNCTION pg_temp.jsonb_keys(j jsonb) RETURNS SETOF text LANGUA
   SELECT k FROM walk w, LATERAL jsonb_object_keys(CASE WHEN jsonb_typeof(w.v) = 'object' THEN w.v ELSE '{}'::jsonb END) k
 $$;
 
--- Personal-data key names: the names of the columns marked 'PII' (DDL-006), except the generic
--- names 'name', 'value' and 'address', which payloads also use for things that are not about a
--- person (DBE-003 §5.4, limitation L3).
+-- Plain personal-data names: the names an application would use for an unmasked identifier or
+-- contact detail of a person (review STEP-18 round 1, findings 2 and 5) [DES].  Used as payload key
+-- names (R8) and, except account_number, as column names that must carry a PII comment (R7):
+-- settlement.scheme_bank_account_version.account_number is a scheme's own bank account, not a
+-- person's, so the column check leaves that one name out; payloads still may not carry it (refer
+-- to bank accounts by ID).
+CREATE TEMP TABLE plain_pii_name (name text PRIMARY KEY, column_check boolean NOT NULL DEFAULT true);
+INSERT INTO plain_pii_name (name) VALUES
+ ('pan'), ('pan_number'), ('bank_account_number'), ('mobile'), ('mobile_number'), ('phone'),
+ ('phone_number'), ('dob'), ('date_of_birth'), ('birth_date'), ('aadhaar'), ('aadhaar_number'),
+ ('ckyc'), ('ckyc_number'), ('investor_name'), ('holder_name'), ('nominee_name'), ('guardian_name'),
+ ('first_name'), ('last_name'), ('full_name'), ('person_name'), ('email_address'), ('contact_email'),
+ ('postal_address'), ('address_line1'), ('address_line2'), ('pincode');
+INSERT INTO plain_pii_name (name, column_check) VALUES ('account_number', false);
+
+-- Personal-data key names for payloads: the names of the columns marked 'PII' (DDL-006) plus the
+-- plain names above, except the generic names 'name', 'value' and 'address', which payloads also
+-- use for things that are not about a person (DBE-003 §5.4, limitation L3).
 CREATE OR REPLACE FUNCTION pg_temp.pii_keys() RETURNS SETOF text LANGUAGE sql STABLE AS $$
-  SELECT DISTINCT a.attname::text
+  SELECT a.attname::text
     FROM pg_description d JOIN pg_attribute a ON a.attrelid = d.objoid AND a.attnum = d.objsubid
    WHERE d.classoid = 'pg_class'::regclass AND d.objsubid > 0 AND d.description LIKE 'PII:%'
      AND a.attname NOT IN ('name','value','address')
+  UNION
+  SELECT name FROM plain_pii_name
 $$;
 
 -- Payload columns that must hold no personal data unmasked (DA-001 M22; DBE-001 §8 G4).
@@ -197,29 +217,40 @@ BEGIN
 END $$;
 
 -- =====================================================================
--- R3  Foreign keys are enforced: a child row needs its parent, and a parent with children
---     cannot be deleted (behaviour test on DDL-000 fixtures; rolled back)
+-- R3  Foreign keys are enforced: a child row needs its parent of the same tenant, and a parent
+--     with children cannot be deleted (behaviour test on DBT-000 fixtures; rolled back).  The
+--     refusing constraint is checked by name (review STEP-18 round 1, finding 4).
 -- =====================================================================
 DO $$
+DECLARE c text;
 BEGIN
   BEGIN
     INSERT INTO product.plan (tenant_id, plan_id, scheme_id, plan_type, option_type, isin)
     VALUES ('00000000-0000-0000-0000-00000000000a', gen_random_uuid(), gen_random_uuid(), 'DIRECT', 'GROWTH', 'INF000R30A11');
     RAISE EXCEPTION 'R3a FAIL: a plan of a scheme that does not exist was accepted';
-  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  EXCEPTION WHEN foreign_key_violation THEN
+    GET STACKED DIAGNOSTICS c = CONSTRAINT_NAME;
+    IF c <> 'plan_tenant_id_scheme_id_fkey' THEN RAISE EXCEPTION 'R3a FAIL: refused by % instead of plan_tenant_id_scheme_id_fkey', c; END IF;
   END;
-  BEGIN  -- the plan belongs to tenant A's scheme; the same scheme ID under tenant B is not a parent
+  BEGIN  -- the scheme exists under tenant A; the same scheme ID under tenant B is not a parent
     INSERT INTO product.plan (tenant_id, plan_id, scheme_id, plan_type, option_type, isin)
     VALUES ('00000000-0000-0000-0000-00000000000b', gen_random_uuid(), '30000000-0000-0000-0000-000000000001', 'DIRECT', 'GROWTH', 'INF000R30B11');
     RAISE EXCEPTION 'R3b FAIL: a plan pointing at another tenant''s scheme was accepted';
-  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  EXCEPTION WHEN foreign_key_violation THEN
+    GET STACKED DIAGNOSTICS c = CONSTRAINT_NAME;
+    IF c <> 'plan_tenant_id_scheme_id_fkey' THEN RAISE EXCEPTION 'R3b FAIL: refused by % instead of plan_tenant_id_scheme_id_fkey', c; END IF;
   END;
-  BEGIN
+  BEGIN  -- tenant A's scheme has child rows (its versions and its plan)
     DELETE FROM product.scheme WHERE scheme_id = '30000000-0000-0000-0000-000000000001';
-    RAISE EXCEPTION 'R3c FAIL: a scheme with plans was deleted';
-  EXCEPTION WHEN foreign_key_violation THEN NULL;
+    RAISE EXCEPTION 'R3c FAIL: a scheme with child rows was deleted';
+  EXCEPTION WHEN foreign_key_violation THEN
+    GET STACKED DIAGNOSTICS c = CONSTRAINT_NAME;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conname = c AND k.contype = 'f'
+                     AND k.confrelid = 'product.scheme'::regclass) THEN
+      RAISE EXCEPTION 'R3c FAIL: refused by %, which is not a foreign key to product.scheme', c;
+    END IF;
   END;
-  PERFORM pg_temp.ok('R3 a child needs a parent of the same tenant; a parent with children is not deleted');
+  PERFORM pg_temp.ok('R3 a plan needs a scheme of the same tenant (plan_tenant_id_scheme_id_fkey); a scheme with child rows is not deleted (refused by a foreign key to product.scheme)');
 END $$;
 
 -- =====================================================================
@@ -299,13 +330,14 @@ END $$;
 DO $$
 DECLARE n int; v text;
 BEGIN
-  -- every column whose name matches the DBE-001 rule C2 pattern is marked
+  -- every column whose name matches the DBE-001 rule C2 pattern, or is a plain personal-data name, is marked
   SELECT count(*), string_agg(s.nspname || '.' || c.relname || '.' || a.attname, ', ') INTO n, v
     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace s ON s.oid = c.relnamespace
    WHERE c.relkind IN ('r','p','v','m') AND NOT c.relispartition
      AND s.nspname NOT IN ('pg_catalog','information_schema','pg_toast','public')
      AND a.attnum > 0 AND NOT a.attisdropped
-     AND a.attname ~ '(_ciphertext$|_hmac$|^pan_last4$|^account_last4$|^email$|^display_name$|^external_subject$|^prospect_name$|^ifsc$|^folio_number$|^euin$|^arn$|^client_ip$|^residency$|^fatca_reportable$|^tax_status$)'
+     AND (a.attname ~ '(_ciphertext$|_hmac$|^pan_last4$|^account_last4$|^email$|^display_name$|^external_subject$|^prospect_name$|^ifsc$|^folio_number$|^euin$|^arn$|^client_ip$|^residency$|^fatca_reportable$|^tax_status$)'
+          OR a.attname IN (SELECT name FROM plain_pii_name WHERE column_check))
      AND coalesce(col_description(c.oid, a.attnum), '') NOT LIKE 'PII:%';
   IF n <> 0 THEN RAISE EXCEPTION 'R7 FAIL: personal-data columns without the PII comment: %', v; END IF;
   -- the comment says what the column holds: "PII: <reason>", never an empty reason
@@ -324,7 +356,7 @@ BEGIN
   IF n <> 0 THEN RAISE EXCEPTION 'R7 FAIL: personal-data columns outside investor, distribution, identity: %', v; END IF;
   SELECT count(*) INTO n FROM pg_description d
    WHERE d.classoid = 'pg_class'::regclass AND d.objsubid > 0 AND d.description LIKE 'PII:%';
-  PERFORM pg_temp.ok(format('R7 all %s personal-data columns carry ''PII: <reason>''; none outside investor, distribution, identity except the 2 recorded', n));
+  PERFORM pg_temp.ok(format('R7 all %s personal-data columns carry ''PII: <reason>'' (none named like personal data is unmarked); none outside investor, distribution, identity except the 2 recorded', n));
 END $$;
 
 -- =====================================================================
@@ -334,7 +366,8 @@ DO $$
 DECLARE n int; v text; k int;
 BEGIN
   SELECT count(*) INTO k FROM pg_temp.pii_keys();
-  IF k < 20 THEN RAISE EXCEPTION 'R8 FAIL: only % personal-data key names; is DDL-006 applied?', k; END IF;
+  IF k < 45 THEN RAISE EXCEPTION 'R8 FAIL: only % personal-data key names; is DDL-006 applied?', k; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_temp.pii_keys() x WHERE x = 'pan') THEN RAISE EXCEPTION 'R8 FAIL: plain key pan not checked'; END IF;
   -- the scanner finds a key at any depth (objects and arrays)
   IF NOT EXISTS (SELECT 1 FROM pg_temp.jsonb_keys('{"a":[{"b":{"email":"x"}}]}'::jsonb) j WHERE j IN (SELECT pg_temp.pii_keys())) THEN
     RAISE EXCEPTION 'R8 FAIL: the scanner missed a nested personal-data key';
@@ -358,7 +391,8 @@ DECLARE n bigint;
 BEGIN
   BEGIN
     CREATE TEMP TABLE r8b_probe (detail jsonb);
-    INSERT INTO r8b_probe VALUES ('{"investor":{"pan_last4":"1234"}}'), ('{"scheme":{"code":"X"}}');
+    INSERT INTO r8b_probe VALUES ('{"investor":{"pan_last4":"1234"}}'), ('{"scheme":{"code":"X"}}'),
+                                 ('{"rows":[{"pan":"ABCDE1234F"}]}');
     INSERT INTO payload_column VALUES ('pg_temp.r8b_probe','detail','planted');
     SELECT sum(n_rows) INTO n FROM pg_temp.pii_in_payloads();
     RAISE EXCEPTION 'R8B_RESULT %', coalesce(n, 0);
@@ -366,11 +400,11 @@ BEGIN
     IF SQLERRM NOT LIKE 'R8B_RESULT %' THEN RAISE; END IF;
     n := split_part(SQLERRM, ' ', 2)::bigint;
   END;
-  IF n IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'R8b FAIL: planted personal-data key not found (found %)', n; END IF;
+  IF n IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'R8b FAIL: the 2 planted personal-data keys (pan_last4, plain pan) not both found (found %)', n; END IF;
   IF to_regclass('pg_temp.r8b_probe') IS NOT NULL OR EXISTS (SELECT 1 FROM payload_column WHERE why = 'planted') THEN
     RAISE EXCEPTION 'R8b FAIL: the planted probe was not rolled back';
   END IF;
-  PERFORM pg_temp.ok('R8b a planted personal-data key in a payload is found (and rolled back)');
+  PERFORM pg_temp.ok('R8b planted personal-data keys in a payload (pan_last4, and a plain pan inside an array) are found (and rolled back)');
 END $$;
 
 \echo 'All tests passed.'

@@ -95,8 +95,8 @@ jobs:
           AMCOS_DATABASE_URL="postgresql+psycopg2://postgres:postgres@localhost:5432/amcos_seed" \
             alembic -c database/migrations/alembic.ini upgrade head
           for f in $(ls database/seeds/*.sql | sort); do
-            psql -X -d amcos_seed -v ON_ERROR_STOP=1 -f "$f"
-            psql -X -d amcos_seed -v ON_ERROR_STOP=1 -f "$f"
+            psql -X -d amcos_seed -v ON_ERROR_STOP=1 -v seed_non_production=yes -f "$f"
+            psql -X -d amcos_seed -v ON_ERROR_STOP=1 -v seed_non_production=yes -f "$f"
           done
 
   governance:
