@@ -3,7 +3,7 @@
 -- Target: PostgreSQL 16+.  Applied after DDL-000 v0.9 and DDL-001.  Tested on PostgreSQL 16.15.
 -- Run as a superuser / migration owner:  psql -v ON_ERROR_STOP=1 -f <this file>
 --
--- What this file builds (DA-001 v0.5, Draft):
+-- What this file builds (DA-001 v0.6, Draft):
 --   00  helpers: copies of DDL-001's session-local helpers (make_bitemporal, make_state_machine,
 --       add_provenance), a helper for approved versions (make_vr) and four small generic triggers
 --   01  product     (DA-001 §4.5)
@@ -1405,9 +1405,9 @@ INSERT INTO trading.order_state_transition (from_state, to_state, cause) VALUES
   ('COMPLIANCE_BLOCKED','PENDING_COMPLIANCE','AMEND'),
   ('PENDING_APPROVAL','PENDING_COMPLIANCE','AMEND'),
   ('REJECTED_BY_BROKER','PENDING_COMPLIANCE','REROUTE'),
-  -- [ASSUMPTION — owner Q93] an order whose compliance WARN is not acknowledged is withdrawn by
-  -- cancelling it from PENDING_COMPLIANCE.  The move is open to every PENDING_COMPLIANCE order,
-  -- whatever its outcome; PRD-005 §4.3 needs it added once Q93 is answered.
+  -- Owner decision D-79 (Q93): any order in PENDING_COMPLIANCE may be cancelled, whatever its
+  -- outcome; this is how an order whose WARN is not acknowledged is withdrawn (PRD-005 §4.3 gets
+  -- this move at its next revision).
   ('PENDING_COMPLIANCE','CANCELLED','STATE_CHANGE');
 COMMENT ON TABLE trading.order_state_transition IS
   'Product-level list of allowed order moves with cause (DA-001 M3, M14, DM-5, DM-6). No tenant column; read-only for application roles.';
@@ -1535,11 +1535,78 @@ END $$;
 DROP TRIGGER order_state_machine ON trading.order;
 CREATE TRIGGER order_state_machine BEFORE INSERT OR UPDATE ON trading.order
   FOR EACH ROW EXECUTE FUNCTION trading.tg_order_state();
--- The order's author (created_by) is the acting user, never a typed-in value (D-78: the author is
--- the order's fund manager, who alone may acknowledge a WARN).  Fires before order_state_machine.
+-- The order's author (created_by) is the acting user, never a typed-in value (D-78; its owner,
+-- below, defaults to the author).  Fires before order_state_machine.
 -- On UPDATE it keeps the old value, so a typed-in change of created_by is silently ignored.
 CREATE TRIGGER order_author BEFORE INSERT OR UPDATE ON trading.order
   FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('created_by');
+-- The order's owner: the fund manager it belongs to (owner decision D-80, answer to Q94;
+-- PRD-005 FR-D05-015, BRL-D05-006).  Fires after order_author and before order_state_machine.
+--   * on insert it defaults to the author; it must name an active human user of the tenant, never a
+--     service identity, so an order an AI assistant proposes names the fund manager who owns it;
+--   * it never changes [ASSUMPTION — owner Q95: how an order is handed to another fund manager];
+--   * only the owner may acknowledge its WARN (tg_warn_ack_check);
+--   * an order an AI assistant drafted (its author is a service identity) is submitted
+--     (DRAFT -> PENDING_COMPLIANCE) only by its owner (PRD-005 FR-D05-015, AC-US-D05-010-1).  An
+--     order a person created may be submitted by any fund manager of the scheme (BA-005 §3 "own"
+--     scope), which the application checks; the database does not check role or scheme scope;
+--   * a service identity never sends an order into the compliance check (submit, AMEND, REROUTE)
+--     and never makes a new version outside DRAFT (ADR-0008: AI reads and proposes only; PRD-005 §7).
+--   * a state move or a new version needs an acting user (NO_ACTOR), as an insert already does,
+--     and a service identity never approves (-> APPROVED, -> OVERRIDE_APPROVED; AGENTS.md §2.1).
+-- Added, filled from created_by, then made NOT NULL, so the same steps work as a migration on a
+-- database that already holds orders.  In such a migration an order whose author is a service
+-- identity must be given its human owner by hand first (the owner check runs only on insert).
+-- Rollback: DROP TRIGGER order_owner ON trading.order; DROP FUNCTION trading.tg_order_owner();
+-- ALTER TABLE trading.order DROP COLUMN owner_user_id (and restore tg_warn_ack_check to created_by).
+ALTER TABLE trading.order ADD COLUMN owner_user_id uuid;
+UPDATE trading.order SET owner_user_id = created_by WHERE owner_user_id IS NULL;
+ALTER TABLE trading.order ALTER COLUMN owner_user_id SET NOT NULL;
+CREATE OR REPLACE FUNCTION trading.tg_order_owner() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.owner_user_id := coalesce(NEW.owner_user_id, NEW.created_by);
+    IF NOT EXISTS (SELECT 1 FROM identity.app_user u
+                    WHERE u.tenant_id = NEW.tenant_id AND u.user_id = NEW.owner_user_id
+                      AND u.status = 'ACTIVE' AND NOT u.is_service_identity) THEN
+      RAISE EXCEPTION 'BAD_ORDER_OWNER: an order''s owner must be an active human user of the tenant (D-80)'
+        USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id THEN
+    RAISE EXCEPTION 'IMMUTABLE_RECORD: an order''s owner never changes' USING ERRCODE = '42501';
+  END IF;
+  IF (NEW.state IS DISTINCT FROM OLD.state OR NEW.order_version <> OLD.order_version)
+     AND platform.current_user_id() IS NULL THEN
+    RAISE EXCEPTION 'NO_ACTOR: a state move or new version of order % needs an acting user (app.user_id)', NEW.order_id
+      USING ERRCODE = '42501';
+  END IF;
+  IF NEW.state IN ('APPROVED','OVERRIDE_APPROVED') AND NEW.state IS DISTINCT FROM OLD.state
+     AND EXISTS (SELECT 1 FROM identity.app_user u
+                  WHERE u.tenant_id = NEW.tenant_id AND u.user_id = platform.current_user_id() AND u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: a service identity cannot approve order % (AGENTS.md §2.1)', NEW.order_id
+      USING ERRCODE = '42501';
+  END IF;
+  IF ((NEW.state = 'PENDING_COMPLIANCE' AND OLD.state <> 'PENDING_COMPLIANCE')
+      OR (NEW.order_version <> OLD.order_version AND OLD.state <> 'DRAFT'))
+     AND EXISTS (SELECT 1 FROM identity.app_user u
+                  WHERE u.tenant_id = NEW.tenant_id AND u.user_id = platform.current_user_id() AND u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: a service identity cannot submit, amend or re-route order % (ADR-0008)', NEW.order_id
+      USING ERRCODE = '42501';
+  END IF;
+  IF OLD.state = 'DRAFT' AND NEW.state = 'PENDING_COMPLIANCE'
+     AND platform.current_user_id() IS DISTINCT FROM NEW.owner_user_id
+     AND EXISTS (SELECT 1 FROM identity.app_user u
+                  WHERE u.tenant_id = NEW.tenant_id AND u.user_id = NEW.created_by AND u.is_service_identity) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: only the owner of AI-drafted order % may submit it (FR-D05-015)', NEW.order_id
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER order_owner BEFORE INSERT OR UPDATE ON trading.order
+  FOR EACH ROW EXECUTE FUNCTION trading.tg_order_owner();
 
 CREATE OR REPLACE FUNCTION trading.tg_order_version_row() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -1623,9 +1690,10 @@ CREATE TABLE trading.warn_acknowledgement (
 SELECT pg_temp.make_insert_only('trading.warn_acknowledgement');
 CREATE TRIGGER warn_acknowledgement_actor BEFORE INSERT ON trading.warn_acknowledgement
   FOR EACH ROW EXECUTE FUNCTION platform.tg_set_actor('user_id');
--- PRD-005 BRL-D05-006, owner decision D-78 (Q92): only the order's fund manager — the person who
--- created the order — may acknowledge its WARN; a service identity (AI agent, job) never may
--- (AGENTS.md §2.1).  user_id is the acting user (warn_acknowledgement_actor fires first).
+-- PRD-005 BRL-D05-006, owner decisions D-78 (Q92) and D-80 (Q94): only the order's fund manager —
+-- its owner (owner_user_id, by default the person who created it) — may acknowledge its WARN; a
+-- service identity (AI agent, job) never may (AGENTS.md §2.1).  user_id is the acting user
+-- (warn_acknowledgement_actor fires first).
 CREATE OR REPLACE FUNCTION trading.tg_warn_ack_check() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -1635,8 +1703,8 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM trading.order o
-                  WHERE o.tenant_id = NEW.tenant_id AND o.order_id = NEW.order_id AND o.created_by = NEW.user_id) THEN
-    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: only the person who created order % may acknowledge its WARN (D-78)', NEW.order_id
+                  WHERE o.tenant_id = NEW.tenant_id AND o.order_id = NEW.order_id AND o.owner_user_id = NEW.user_id) THEN
+    RAISE EXCEPTION 'NOT_ORDER_FUND_MANAGER: only the owner of order % may acknowledge its WARN (D-78, D-80)', NEW.order_id
       USING ERRCODE = '42501';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM trading.compliance_result_ref r
