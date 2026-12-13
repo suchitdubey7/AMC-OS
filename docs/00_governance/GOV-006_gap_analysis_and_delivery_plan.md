@@ -110,7 +110,7 @@ flowchart LR
 | 18 🔄 in review (branch `wp4-step18-migrations-ri-seeds`: DBE-003, ADR-0022 (Draft, amends ADR-0004); Alembic baseline MIG-001…MIG-006 from the frozen DDL-000…DDL-005, MIG-007 / DDL-006 personal-data column comments; schema-diff check with downgrade round trip; DBT-006 referential-integrity and personal-data tests; seed 001 synthetic demo tenant; `database/` and `.github/` are owner-only, so the owner merges) | Alembic migrations reproducing the DDL (schema-diff check in CI); referential-integrity test suite; seeds | 7, 13 | 16 |
 | 19 🔄 in review (branch `wp4-step19-ingestion-lineage-dq-partitioning`: DA-002 ingestion, lineage, data quality with annex DA-002-A1 (register of the 781 ID references without a foreign key, closes DBE-003 G3 in design); DBE-002 partition, index and capacity strategy with annex DBE-002-A1; ADR-0023 orchestrator (Draft, owner-only folder); stacked on Step 18, so the owner merges) | DA-002 ingestion, lineage, data quality; DBE-002 partition, index and capacity strategy | 7 | 16 |
 | **Stage D — engines** | | | |
-| 20 | Financial control framework; FE spec template; FE-01 NAV, FE-03 valuation | 8 | Stage C |
+| 20 🔄 in review (branch `wp5-step20-control-framework-nav-valuation`: FE-00 financial control framework, FE-00-A1 engine specification template, FE-01 NAV engine, FE-03 portfolio valuation engine; `docs/08_financial_engines/` is owner-only, so the owner merges) | Financial control framework; FE spec template; FE-01 NAV, FE-03 valuation | 8 | Stage C |
 | 21 | FE-02 accounting, FE-04 compliance | 8 | 20 |
 | 22 | FE-05 risk, FE-06 settlement, FE-07 reconciliation | 8 | 20 |
 | 23 | FE-08 revenue, FE-09 commission, FE-10 performance | 8 | 20 |

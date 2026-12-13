@@ -221,3 +221,7 @@ Nothing is Approved yet. v0.9 documents written before this standard are kept as
 | DBT-006 | Step 18 referential-integrity and personal-data tests (10 checks, passing) | Draft | WP4 / Step 18 |
 | MIG-001 – MIG-006 | Alembic baseline revisions applying the frozen DDL-000 … DDL-005 (no downgrade) | Draft | WP4 / Step 18 |
 | MIG-007 | Alembic revision applying DDL-006, with downgrade | Draft | WP4 / Step 18 |
+| FE-00 | Financial control framework (controls FC-1…FC-8, shared engine rules ER-1…ER-16, independent validation, test IDs) | Draft | WP5 / Step 20 |
+| FE-00-A1 | Financial engine specification template (15 points of master prompt §8; annex to FE-00) | Draft | WP5 / Step 20 |
+| FE-01 | NAV engine specification | Draft | WP5 / Step 20 |
+| FE-03 | Portfolio valuation engine specification | Draft | WP5 / Step 20 |
