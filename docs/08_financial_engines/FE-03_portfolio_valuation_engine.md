@@ -51,7 +51,7 @@ The value of the holdings is most of a scheme's net assets, so FE-03's numbers d
 
 | # | Input | Owner module and interface | Identity in the manifest | Required? | If missing |
 | --- | --- | --- | --- | --- | --- |
-| J1 | Holdings snapshot of the scheme at end of the date: security, quantity (signed: short derivative positions negative) | Portfolio (D04) snapshot API (`portfolio.snapshot`, frozen) | `snapshot_id` and its hash | Yes | Not ready |
+| J1 | Holdings snapshot of the scheme at end of the date: security, quantity (derivative positions are refused in this version, §5.4, G3) | Portfolio (D04) snapshot API (`portfolio.snapshot`, frozen) | `snapshot_id` and its hash | Yes | Not ready |
 | J2 | Validated price set of the date: per security, price, source, fallback level, basis (validated price / approved override / approved fair value) | Valuation module itself (`valuation.price_set`, state `VALIDATED`; members checked by `valuation.tg_price_set_member_basis`) | `price_set_id`, `content_hash` | Yes | Not ready (WF-035 for securities without a price) |
 | J3 | Security master: instrument type, currency, face value, quotation convention (gap G2), status | Enterprise data (D16) API (`master.security` version in force) | Security version identities | Yes | `FE03-E-004` |
 | J4 | FX rates for non-INR securities, from the source and time in the policy | Enterprise data (D16) API | FX rate identities | For non-INR | `FE03-E-005` |
@@ -196,7 +196,7 @@ A reconstruction reads the original snapshot ID, price set ID (content hash chec
 ## 14. Independent validation
 
 1. Human-prepared expected-result packs in `tests/financial/FE-03/` (who: Q117) for each instrument type and convention, FX conversion and rounding.
-2. Property invariants: |*MV* − quantity × price × *f* × *fx*| ≤ 0.00005; every result's price equals its price set member; total equals FE-01's `INVESTMENTS` component.
+2. Property invariants: |*MV* − quantity × price × *f* × *fx*| ≤ 0.00005; every result's price equals its price set member; total (Σ `market_value` + Σ `accrued_interest` when the accrued-interest source is `VALUATION`) equals the sum over plan-options of FE-01's `INVESTMENTS` components (§11).
 3. Comparison with the custodian's valuation statement during the parallel run (D-12).
 4. External review of this spec (D-5).
 
