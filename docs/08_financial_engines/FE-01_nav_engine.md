@@ -14,7 +14,7 @@ last_updated: 2026-12-13
 
 FE-01 computes the net asset value (NAV) per unit of every plan and option of a scheme for a business date, runs the validation gates on it, stores every component and the day-on-day movement, and can re-compute any past date exactly. A person (the Head of Fund Accounting) approves it; FE-01 never approves or publishes. In the outsourced mode (owner decision D-16) the same engine computes the **shadow NAV** that is reconciled with the custodian's NAV. It follows [FE-00](FE-00_financial_control_framework.md) and the template [FE-00-A1](FE-00-A1_engine_specification_template.md).
 
-**Plain summary for the owner.** NAV per unit = (what the scheme owns − what it owes) ÷ units in issue. FE-01 takes the values of the holdings from FE-03, the income and expense accruals and other balances from the accounts, and the units from the registrar (RTA) copy; splits the scheme's money between its plans (for example Regular and Direct) and takes off each plan's own expenses; divides by each plan's units; and rounds only at the very end, to the number of decimals set for the scheme. Every input and version is recorded, so the same NAV can be produced again years later. Three method choices are not ours to make and are open questions: how the scheme's money is split between plans (Q114), how many decimals and which rounding (Q115), and the exact treatment of the day's subscriptions and redemptions (Q114).
+**Plain summary for the owner.** NAV per unit = (what the scheme owns − what it owes) ÷ units in issue. FE-01 takes the values of the holdings from FE-03, the income and expense accruals and other balances from the accounts, and the units from the registrar (RTA) copy; splits the scheme's money between its plans (for example Regular and Direct) and takes off each plan's own expenses; divides by each plan's units; and rounds only at the very end, to the number of decimals set for the plan. Every input and version is recorded, so the same NAV can be produced again years later. Three method choices are not ours to make and are open questions: how the scheme's money is split between plans (Q114), how many decimals and which rounding (Q115), and the exact treatment of the day's subscriptions and redemptions (Q114).
 
 **Builds on Draft documents** (D-3): [PRD-011](../03_product_requirements/PRD-011_valuation_and_nav.md) (FR-D11-004 … -013, -020 … -023, BRL-D11-001 … -010, §8 stories, NFR-PERF-016, -017, NFR-AUD-011); [PRD-010](../03_product_requirements/PRD-010_fund_accounting.md) (accruals, trial balance); [PRD-013](../03_product_requirements/PRD-013_investor_management.md) (RTA unit mirror); [BA-004](../02_business_architecture/BA-004_end_to_end_workflows.md) WF-007, WF-017; [EA-007](../04_enterprise_architecture/EA-007_event_architecture_and_process_workflows.md) §10.1; [DA-001](../05_data_architecture/DA-001_canonical_enterprise_data_model.md) §4.15, §11; DDL-000 and [DDL-003](../../database/ddl/DDL-003_step16c_compliance_risk_accounting_valuation_nav.sql) (`nav` schema); [FE-03](FE-03_portfolio_valuation_engine.md). None is Approved.
 
@@ -27,7 +27,7 @@ FE-01 computes the net asset value (NAV) per unit of every plan and option of a 
 | Requirements implemented | FR-D11-004 (via FE-03), -005 … -010, -012, -013 (correction run), -020 (shadow NAV), -021, -022; BRL-D11-001 … -005, -008, -010 |
 | Workflows | WF-007 Daily NAV (`NavDay` / `SchemeNav`, EA-007 §10.1), WF-017 NAV correction, WF-015 (shadow NAV reconciliation) |
 | Trigger | Readiness of a scheme for the date (EA-007 §10.1 "Readiness"); re-run by a Fund Accountant; correction or reconstruction request |
-| Run record | `nav.nav_run` (`INITIATED → DATA_COLLECTED → CALCULATED → VALIDATED / VALIDATION_FAILED → PENDING_APPROVAL → APPROVED → PUBLISHING → PUBLISHED`; `SUPERSEDED`; `CANCELLED`) |
+| Run record | `nav.nav_run` (`INITIATED → DATA_COLLECTED → CALCULATED → VALIDATED → PENDING_APPROVAL → APPROVED → PUBLISHING → PUBLISHED`; `CALCULATED → VALIDATION_FAILED → (waiver) VALIDATED`; `PUBLISHED → SUPERSEDED`; `CANCELLED` before approval) |
 | Output tables | `nav.nav_result`, `nav.nav_component`, `nav.nav_validation`, `nav.nav_movement`, `nav.shadow_nav` |
 | Events raised | `NAV_CALCULATED.v1` (FE-01 engine figures, `figure_source = ENGINE`); `NAV_APPROVED.v1` and `NAV_PUBLISHED.v1` are raised by the NAV module on the person's approval and on delivery, not by the engine |
 
@@ -45,7 +45,7 @@ Investors buy and redeem at the NAV per unit of their plan and option (applicabl
 | C4 | Investments are valued by the AMC under the investment valuation norms (Eighth Schedule) and its board-approved valuation policy (regulation 47 [S1]; principles summarised in [S5]) — FE-03 does this | **[REG]** [S1]; detail **[VAL]** |
 | C5 | NAVs are rounded to four decimals for index funds and debt-oriented schemes and to two decimals (or more, if the AMC wishes) for equity-oriented and balanced schemes (SEBI circular MFD/CIR/11/16159/2002, 22 Aug 2002 [S3]) | **[REG]** [S3] (old circular; whether it is unchanged in the Master Circular of 20 Mar 2026 is **[VAL]**, PRD-011 C1) |
 | C6 | Publication deadlines (11 p.m. on the business day; 10 a.m. next business day for schemes with at least 80 % overseas) — PRD-011 FR-D11-011 | **[REG]** [S4] (PRD-011); not an FE-01 concern: FE-01 has no clock (ER-1); deadlines are monitored by WF-007 |
-| C7 | Error in a published NAV: treatment, materiality thresholds, compensation — PRD-011 FR-D11-013 | **[REG]**, thresholds **[VAL]** (no source found) — FE-01 provides the correction run and the impact figures only |
+| C7 | Error in a published NAV: treatment, materiality thresholds, compensation — PRD-011 FR-D11-013 | **[VAL]** (regulatory source not found; PRD-011 C1) — FE-01 provides the correction run and the impact figures only |
 | C8 | Swing pricing not supported in release 1 (D-47); a swung NAV is blocked (FR-D11-025) | **[DES]** owner decision |
 | C9 | Each AMC sets its own tolerances, materiality and decimals per scheme (D-46); AMC OS ships no values | **[DES]** owner decision |
 
@@ -59,9 +59,10 @@ Investors buy and redeem at the NAV per unit of their plan and option (applicabl
 | I4 | Other assets and liabilities as of the NAV date (cash, receivables, payables, provisions, unit capital and reserves are **not** read as assets) | Accounting (D10) trial balance API as of the date, accounting day closed (WF-008) — in-house mode; in mirror mode `accounting.mirror_trial_balance` | Trial balance identity (accounting day close ID / mirror load run ID) and its hash | Yes | Not ready |
 | I5 | Units outstanding per plan and option for the date; provisional flag | Investor (D13) RTA mirror API (`investor.unit_balance`, RTA capital-stock feed load run) | Load run ID; provisional flag | Yes (provisional allowed with a flag, PRD-011 FR-D11-007) | Not ready |
 | I6 | Allocation base per plan (§5.3): the plan's net assets of the previous approved NAV and the capital changes since then that are already in I5 | NAV module (own previous run) and Investor (D13) mirror | Previous `nav_run_id`; flow batch IDs | Yes, except the first NAV of a plan | First NAV: §5.3 rule A3 |
-| I7 | Benchmark or index move for the day (validation only) | Enterprise data (D16) index levels | Index level identities | For the gate DOD_VS_BENCHMARK | Gate FAIL (`FE01-E-021`) |
+| I7 | Benchmark or index move for the day (validation only) | Enterprise data (D16) index levels | Index level identities | For the gate DOD_VS_BENCHMARK | Gate FAIL (`FE01-E-025`) |
 | I8 | Reconciliation status: open breaks of the scheme above materiality | Operations (D12) FE-07 API | Reconciliation run IDs | For the gate RECON_BREAKS | Gate FAIL |
-| I9 | Configuration: NAV decimals per scheme (Q115), tolerance bands, materiality, allocation method (Q114) | NAV configuration (EA-008, WF-021) | Configuration version IDs | Yes | `FE01-E-002` |
+| I9 | Configuration: tolerance bands, materiality, allocation method (Q114), accrued-interest source (§5.1) | NAV configuration (EA-008, WF-021) | Configuration version IDs | Yes | `FE01-E-002` |
+| I11 | NAV decimals per plan: `product.plan.nav_decimals` (DDL-000, 2 … 6, default 4) — the authoritative setting (Q115) | Product (D02) API, plan version in force | Plan version identity | Yes | `FE01-E-002` |
 | I10 | Custodian NAV and components (outsourced mode only) | NAV module's own load (`nav.custodian_nav`) | Load run ID | Only in `OUTSOURCED` / `PARALLEL_RUN` | Exception (PRD-011 §9) |
 
 ## 4. Data dependencies
@@ -81,7 +82,7 @@ flowchart LR
 
 **Input manifest** (ER-6), stored in `nav.nav_run.input_manifest` when the run moves to `CALCULATED`: tenant, scheme, NAV date, run number, run kind, NAV mode; I1–I10 identities above; every configuration version used; FE-01 engine version; SHA-256 over the canonical JSON of all of these (keys sorted, amounts as strings). Each `nav.nav_component` row also stores the SHA-256 of the input it came from (`input_hash`) and its source reference (`source_ref`).
 
-**Configuration read** (tenant settings, approved through WF-021, no shipped values, D-46): `nav.decimals` per scheme; `nav.allocation_method` per scheme (Q114); tolerance bands for DOD_VS_BENCHMARK and PLAN_CONSISTENCY; materiality for RECON_BREAKS; custodian reconciliation tolerances (FE-07 set).
+**Configuration read** (tenant settings, approved through WF-021, no shipped values, D-46): `nav.allocation_method` per scheme (Q114); `nav.accrued_interest_source` per scheme (`VALUATION` = from FE-03's `accrued_interest`, or `TRIAL_BALANCE`; §5.1); tolerance bands for DOD_VS_BENCHMARK, PLAN_CONSISTENCY and MOVEMENT_OTHER; materiality for RECON_BREAKS; custodian reconciliation tolerances (FE-07 set). NAV decimals come from the plan record (I11), not from NAV configuration, so there is one source of truth.
 
 ## 5. Calculation methodology
 
@@ -94,23 +95,25 @@ For the scheme and date, from I2–I4 (all amounts INR, 4 decimals as received �
 - **Common liabilities** *CL* = Σ of liability and provision lines that belong to the whole scheme (payables for purchases, other payables).
 - **Plan-specific liabilities** *PL_p* = Σ of liability lines booked against plan *p* (expense accruals at the plan's expense ratio, IDCW payable of the option) — from I3/I4.
 
-Total scheme assets *TA* = *INV* + *OA*. Every term is stored as a `nav.nav_component` row (component codes such as `INVESTMENTS`, `ACCRUED_INCOME`, `CASH`, `RECEIVABLES`, `PAYABLES`, `EXPENSE_ACCRUAL` — codes are data), so the NAV can be explained and reconciled line by line (FR-D11-022, NFR-AUD-011).
+Total scheme assets *TA* = *INV* + *OA*; common pool = *TA* − *CL*. Every term is stored as a `nav.nav_component` row (component codes such as `INVESTMENTS`, `ACCRUED_INCOME`, `CASH`, `RECEIVABLES`, `PAYABLES`, `COMMON_LIABILITIES` (the plan-option's *CL_p*, needed for the next day's base, §5.3), `EXPENSE_ACCRUAL` — codes are data), so the NAV can be explained and reconciled line by line (FR-D11-022, NFR-AUD-011).
 
-**Double counting guard.** Accrued interest on debt positions enters once: either through FE-03's `accrued_interest` or through the trial balance, never both; the component map marks which **[DES]** (TC-NAV-004).
+**Double counting guard.** Accrued interest on debt positions enters once: through FE-03's `accrued_interest` when the scheme's setting `nav.accrued_interest_source` is `VALUATION`, or through the trial balance when it is `TRIAL_BALANCE`, never both **[DES]**. The setting is recorded in both FE-01's and FE-03's manifests; a run that finds accrued interest in both places stops (`FE01-E-010`, TC-NAV-004).
 
 ### 5.2 Check before allocation
 
-Assets minus liabilities of the scheme must equal the trial balance's net assets (unit capital + reserves + current-period result) to the paisa-level decimals stored (4 decimals), in the in-house mode **[DES]**. A difference is gate `TB_TIES` FAIL (§5.6).
+Assets minus liabilities of the scheme must equal the trial balance's net assets (unit capital + reserves + current-period result) to the 4 decimals stored, in the in-house mode **[DES]**. A difference is gate `TB_BALANCED` FAIL (§5.6).
 
 ### 5.3 Allocation between plans and options
 
-A scheme's plans (Regular, Direct) and options (Growth, IDCW) share one portfolio but differ in expense ratio and distributions. FE-01 splits the common amounts between plan-options, then takes off each plan-option's own liabilities.
+A scheme's plans (Regular, Direct) and options (Growth, IDCW) share one portfolio but differ in expense ratio and distributions. FE-01 splits only the **common pool** (*TA* − *CL*: everything that belongs to the whole scheme) between plan-options, then takes off each plan-option's own liabilities *PL_p*. A plan-option's own items are never allocated; they are carried by that plan-option alone.
 
 **Default method (A1) [ASSUMPTION — Q114; IND practice, not verified]:** for each plan-option *p*:
 
-- base *B_p* = the plan-option's net assets in the previous approved (or published) NAV run + the capital changes of *p* since that NAV that are included in today's units outstanding (subscriptions − redemptions − switches out + switches in, each at its applicable NAV);
+- base *B_p* = the plan-option's **share of the common pool** in the previous approved (or published) NAV run, that is that run's *TA_p* − *CL_p* (stored: `total_assets` and component `COMMON_LIABILITIES`), + the capital changes of *p* since that NAV that are included in today's units outstanding (subscriptions − redemptions − switches out + switches in, each at its applicable NAV). The base is **gross of the plan-option's own liabilities**, because those are subtracted separately below; otherwise a plan with accrued expenses would be charged twice (review STEP-20 round 1, finding 1);
 - weight *w_p* = *B_p* / Σ*B*, kept at full precision (34 digits);
 - allocated assets *TA_p* = *TA* × *w_p* and allocated common liabilities *CL_p* = *CL* × *w_p*, each rounded to 4 decimals (R-2) with the largest-remainder rule (R-3), so Σ*TA_p* = *TA* and Σ*CL_p* = *CL* exactly.
+
+**No-change check (property, TC-NAV-022).** If nothing changes between two dates (same prices, no flows, no new accruals, no payments), every plan-option's NAV per unit is unchanged. Example: two plan-options each with a common-pool share of 100; Regular owes 10 of its own expenses, Direct owes 0; units 9 and 10. NAVs (100 − 10) / 9 = 10 and 100 / 10 = 10. Next day, same pool 200, bases 100 and 100, weights ½ and ½: Regular (100 − 10) / 9 = 10, Direct 100 / 10 = 10 — unchanged.
 
 **A2.** An AMC may configure another method (for example weights from units × previous NAV); any alternative must be written into this section before it is offered — no method is chosen by code alone (ER-12).
 
@@ -124,7 +127,7 @@ A scheme's plans (Regular, Direct) and options (Growth, IDCW) share one portfoli
 
 - Units *U_p* from I5 (6 decimals as stored, `numeric(26,6)`).
 - Unrounded NAV *N_p* = *NA_p* / *U_p*, rounded to 12 decimals (R-4) — this is what `nav.nav_result.nav_unrounded` holds and what DDL-000 checks (`nav_unrounded = round(net_assets / units_outstanding, 12)`).
-- Published NAV = *N_p* rounded to the scheme's configured decimals *d* (R-5). DDL-000 accepts *d* ∈ {2, 4, 6}; [S3] allows two **or more** decimals for equity-oriented schemes, so *d* = 3 or 5 would need a DDL change — gap **G2**.
+- Published NAV = *N_p* rounded to the plan's decimals *d* = `product.plan.nav_decimals` (I11, R-5). That column allows 2 … 6, but `nav.nav_result` accepts only 2, 4 or 6; a plan set to 3 or 5 decimals cannot be stored today, so FE-01 refuses it (`FE01-E-011`) until the DDL is aligned — gap **G2**. [S3] allows two **or more** decimals for equity-oriented schemes.
 
 **Which units, which flows [IND; VAL — Q114].** The applicable NAV of date *T* prices the subscriptions and redemptions accepted for *T*; those transactions therefore are **not** in *U_p* for *T* and their money is **not** in *TA* for *T*. FE-01 relies on the RTA capital-stock feed for "units before *T*'s allotments" and on D10 keeping *T*'s unallotted subscription money out of net assets (or as an equal asset and liability) **[ASSUMPTION — confirm with the pilot AMC's fund accounting and FE-02]**.
 
@@ -132,33 +135,37 @@ A scheme's plans (Regular, Direct) and options (Growth, IDCW) share one portfoli
 
 Run while the NAV run is `CALCULATED`; each writes one `nav.nav_validation` row (`PASS` / `FAIL`, details in `detail`); thresholds are configuration (D-46).
 
-| Check code | Rule | Mode |
-| --- | --- | --- |
-| `PRICES_VALIDATED` | The FE-03 run used a `VALIDATED` price set of the date (database-enforced already; recorded for the approver) | All |
-| `TB_TIES` | §5.2 holds | In-house |
-| `TRADES_BOOKED` | Every executed trade of the scheme up to the date has a posted journal (D10 API) | In-house |
-| `UNITS_RECONCILED` | Units used = RTA units for the date; a provisional flag makes this `FAIL` until final units arrive (re-run) | All |
-| `RECON_BREAKS` | No open reconciliation break of the scheme above materiality (FE-07), unless acknowledged through its approval | All |
-| `DOD_VS_BENCHMARK` | Day-on-day change of *N_p* vs the benchmark move is inside the configured band | All |
-| `PLAN_CONSISTENCY` | Day-on-day returns of plan-options of the scheme differ by no more than the configured band (they share one portfolio) | All |
-| `MOVEMENT_RESIDUAL` | The `RESIDUAL` movement driver (§5.7) is inside its configured band | All |
-| `NO_SWING` | No market-dislocation declaration is in force for the scheme (FR-D11-025, D-47) — if one is, `FAIL`, and FE-01 never applies a swing factor | All |
-| `CUSTODIAN_RECON` | Shadow NAV vs custodian NAV reconciled with no break above tolerance (FR-D11-020, BRL-D11-008) | Outsourced, parallel run |
+| Error code on FAIL | Check code | Rule | Mode |
+| --- | --- | --- | --- |
+| FE01-E-020 | `PRICES_VALIDATED` | The FE-03 run used a `VALIDATED` price set of the date (database-enforced already; recorded for the approver) | All |
+| FE01-E-021 | `TB_BALANCED` | §5.2 holds (name as in the DDL-003 comment on `nav.nav_validation`); in the outsourced mode against the mirrored trial balance (`accounting.mirror_trial_balance`) | All |
+| FE01-E-022 | `TRADES_BOOKED` | Every executed trade of the scheme up to the date has a posted journal (D10 API) | In-house (in the outsourced mode the custodian keeps the books; `CUSTODIAN_RECON` covers them) |
+| FE01-E-023 | `UNITS_RECONCILED` | Units used = RTA units for the date; a provisional flag makes this `FAIL` until final units arrive (re-run) | All |
+| FE01-E-024 | `RECON_BREAKS` | No open reconciliation break of the scheme above materiality (FE-07), unless acknowledged through its approval | All |
+| FE01-E-025 | `DOD_VS_BENCHMARK` | Day-on-day change of *N_p* vs the benchmark move is inside the configured band | All |
+| FE01-E-026 | `PLAN_CONSISTENCY` | Day-on-day returns of plan-options of the scheme differ by no more than the configured band (they share one portfolio) | All |
+| FE01-E-027 | `MOVEMENT_OTHER` | The `OTHER` movement driver (§5.7) is inside its configured band | All |
+| FE01-E-028 | `NO_SWING` | No market-dislocation declaration is in force for the scheme (FR-D11-025, D-47) — if one is, `FAIL`, and FE-01 never applies a swing factor | All |
+| FE01-E-029 | `CUSTODIAN_RECON` | Shadow NAV vs custodian NAV reconciled with no break above tolerance (FR-D11-020, BRL-D11-008) | Outsourced, parallel run |
+
+In the outsourced and parallel-run modes the gates marked "All" run on the **shadow** NAV, as FR-D11-009 asks; they are recorded against the shadow run, which needs a run record first (gap G1).
 
 A `FAIL` moves the run to `VALIDATION_FAILED`; a person (not the preparer) may waive it with an approval (DDL-003 `nav.tg_nav_validation_rules`), or the run is cancelled and re-run. FE-01 never waives.
 
 ### 5.7 Movement explanation (FR-D11-022)
 
-For each plan-option, the day-on-day change Δ = *N_p*(T) − *N_p*(previous NAV date), at 12 decimals, is split into drivers stored in `nav.nav_movement.amount_per_unit` (12 decimals) **[DES]**:
+For each plan-option, the day-on-day change Δ = *N_p*(T) − *N_p*(previous NAV date), at 12 decimals, is split into the drivers FR-D11-022 asks for ("price moves by asset class, income, expenses, flows effect"), stored in `nav.nav_movement.amount_per_unit` (12 decimals) **[DES]**. Notation: for a position, *q* is quantity, *f* the quotation factor and *P*, *X* the price and FX rate of FE-03 §5.3 – §5.4, on T and on the previous NAV date T−1; "held on both dates" uses the FE-03 results of both runs.
 
 | Driver code | Amount per unit |
 | --- | --- |
-| `MARKET_MOVE` | Σ over positions held on both dates of quantity(T) × (price(T) − price(T−1)) × *w_p* / *U_p* |
+| `MARKET_MOVE_<asset class>` (one per asset class held, for example `MARKET_MOVE_EQUITY`, `MARKET_MOVE_DEBT`) | Σ over positions of that class held on both dates of *q*(T) × *f* × (*P*(T) − *P*(T−1)) × *X*(T−1), × *w_p* / *U_p* — the price change at the previous day's FX rate |
+| `FX_MOVE` | Σ over non-INR positions held on both dates of *q*(T) × *f* × *P*(T) × (*X*(T) − *X*(T−1)), × *w_p* / *U_p* |
 | `INCOME` | Accrued income of the day × *w_p* / *U_p* |
-| `EXPENSES` | − (plan-specific expense accrual of the day + common expenses × *w_p*) / *U_p* |
-| `RESIDUAL` | Δ − sum of the drivers above, so the drivers add up exactly to Δ |
+| `EXPENSES` | − (plan-specific expense accrual of the day + common expense accrual of the day × *w_p*) / *U_p* |
+| `FLOWS` | (capital changes of *p* since T−1 − (*U_p*(T) − *U_p*(T−1)) × *N_p*(T−1)) / *U_p*(T) — the effect of units issued or redeemed at a price other than the unrounded previous NAV (for example the rounded published NAV) |
+| `OTHER` | Δ − sum of the drivers above, so the drivers add up exactly to Δ. It holds the result of positions bought or sold during the day, corporate actions and rounding; a large `OTHER` fails gate `MOVEMENT_OTHER` for a person to look at |
 
-Drivers are computed from the same manifest inputs and rounded to 12 decimals (R-6). AI explanations quote only these stored figures (US-D11-003).
+The `MARKET_MOVE_*` and `FX_MOVE` terms add up to the change in FE-03 value of the positions held on both dates at today's quantity (*q*(T)·*f*·(*P*(T)·*X*(T) − *P*(T−1)·*X*(T−1))), so the split matches FE-03's stored values. Drivers are computed from the same manifest inputs and rounded to 12 decimals (R-6). AI explanations quote only these stored figures (US-D11-003).
 
 ### 5.8 Shadow NAV (outsourced and parallel-run modes)
 
@@ -166,7 +173,7 @@ The same steps §5.1 – §5.5 run on AMC OS's own inputs; results go to `nav.sh
 
 ### 5.9 Correction and reconstruction runs
 
-- **Correction (WF-017):** a new `nav_run` with `run_kind = 'CORRECTION'`, `corrects_run_id` set, using the corrected inputs; FE-01 also stores, per plan-option, the difference between corrected and original NAV per unit (component code `CORRECTION_DIFFERENCE`). Materiality, investor impact and compensation are computed by the WF-017 process under thresholds that are **[VAL]** (PRD-011 FR-D11-013), not by FE-01.
+- **Correction (WF-017):** a new `nav_run` with `run_kind = 'CORRECTION'`, `corrects_run_id` set, using the corrected inputs; FE-01 also stores, per plan-option, the difference between corrected and original **net assets** (component code `CORRECTION_DIFFERENCE`, an exact difference of two 4-decimal amounts, so no rounding). The per-unit difference is not stored: it is read as the difference of the two runs' stored `nav_unrounded` and `nav_per_unit` (ER-4). Materiality, investor impact and compensation are computed by the WF-017 process under thresholds that are **[VAL]** (PRD-011 FR-D11-013), not by FE-01.
 - **Reconstruction (FR-D11-012):** a new `nav_run` with `run_kind = 'RECONSTRUCTION'` that re-reads exactly the input identities of the original manifest and the original engine version (§12); never approved or published.
 
 ### 5.10 Worked example (illustration, not a validation pack — FE-00 §4, Q117)
@@ -181,7 +188,7 @@ Synthetic debt scheme, two plan-options, NAV decimals *d* = 4 (C5), all figures 
 | Receivables | | | 1,000.0000 |
 | *TA* | | | 1,921,560.8889 |
 | *CL* (payables) | | | 5,000.0000 |
-| Previous NAV net assets | 1,150,000.0000 | 760,000.0000 | |
+| Previous run's common-pool share (*TA_p* − *CL_p*) | 1,150,000.0000 | 760,000.0000 | |
 | Capital changes since then, in today's units | +10,000.0000 | −5,000.0000 | |
 | Base *B_p* | 1,160,000.0000 | 755,000.0000 | 1,915,000.0000 |
 | *TA_p* (R-2, R-3) | 1,163,974.2199 | 757,586.6690 | 1,921,560.8889 |
@@ -194,7 +201,7 @@ Synthetic debt scheme, two plan-options, NAV decimals *d* = 4 (C5), all figures 
 | Published NAV, 4 dp (R-5) | **23.1942** | **23.6022** | |
 | (Published NAV if *d* = 2) | 23.19 | 23.60 | |
 
-Raw weights: *w*(Regular) = 1,160,000 / 1,915,000 = 0.6057441253263707571801566579634465. Raw *TA* shares 1,163,974.219908093994… and 757,586.668991906005…; rounded shares add to *TA* with no remainder in this example. **Largest-remainder illustration (R-3):** 100.0001 split equally between three plan-options gives raw shares 33.33336666…; each rounds to 33.3334, the sum 100.0002 is 0.0001 too high, so 0.0001 is taken from the part with the smallest rounding remainder, ties broken by the larger base and then by plan code order: result 33.3333, 33.3334, 33.3334 (TC-NAV-003).
+Raw weights: *w*(Regular) = 1,160,000 / 1,915,000 = 0.6057441253263707571801566579634465. Raw *TA* shares 1,163,974.219908093994… and 757,586.668991906005…; rounded shares add to *TA* with no remainder in this example. **Largest-remainder illustration (R-3):** 100.0001 split equally between three plan-options gives raw shares 33.33336666…; each rounds to 33.3334, the sum 100.0002 is 0.0001 too high, so 0.0001 is taken away (R-3). All three remainders are equal and so are the bases, so plan code order decides: the plan-option with the lowest plan code loses 0.0001. With plan codes P1, P2, P3 the result is P1 33.3333, P2 33.3334, P3 33.3334 (TC-NAV-003).
 
 ## 6. Precision and rounding
 
@@ -202,12 +209,12 @@ Raw weights: *w*(Regular) = 1,160,000 / 1,915,000 = 0.60574412532637075718015665
 | --- | --- | --- | --- | --- | --- |
 | R-1 | Input amounts are taken as stored by their owners (FE-03 market value and accrued interest, D10 balances) | 4 | — (no re-rounding) | `nav.nav_component.amount` `numeric(26,4)` | Owners' rounding points (FE-03 R-V2; FE-02) |
 | R-2 | Allocated *TA_p*, *CL_p* (and common expenses in §5.7) | 4 | `ROUND_HALF_UP` | `nav.nav_result.total_assets`, `total_liabilities` `numeric(26,4)` | ER-4 (stored column); **[DES]** |
-| R-3 | Allocation remainder | 4 | Largest remainder: after R-2, add or take 0.0001 units from the parts with the largest / smallest rounding remainders until the parts sum to the total; ties → larger base, then plan code | — | ER-4 **[DES]** |
+| R-3 | Allocation remainder | 4 | Largest remainder. Let *r_p* = raw share − rounded share. If the rounded parts sum to less than the total, add 0.0001 to the parts with the **largest** *r_p* first; if more, take 0.0001 from the parts with the **smallest** *r_p* first; one step per part, until the sum equals the total. Ties in *r_p*: when adding, the larger base first, then the **lowest** plan code; when taking away, the smaller base first, then the **lowest** plan code | — | ER-4 **[DES]** |
 | R-4 | Unrounded NAV per unit *N_p* | 12 | `ROUND_HALF_UP` | `nav.nav_result.nav_unrounded` `numeric(30,12)` | DDL-000 check **[DES]** |
-| R-5 | Published NAV per unit | *d* per scheme (2, 4 or 6 today) | `ROUND_HALF_UP` **[ASSUMPTION — Q115]** ("round off", [S3]) | `nav.nav_result.nav_per_unit` `numeric(20,6)` | C5 [S3] **[REG; VAL]** |
+| R-5 | Published NAV per unit | *d* = `product.plan.nav_decimals` (2, 4 or 6 storable today, G2) | `ROUND_HALF_UP` **[ASSUMPTION — Q115]** ("round off", [S3]) | `nav.nav_result.nav_per_unit` `numeric(20,6)` | C5 [S3] **[REG; VAL]** |
 | R-6 | Movement drivers per unit | 12 | `ROUND_HALF_UP` | `nav.nav_movement.amount_per_unit` `numeric(30,12)` | **[DES]** |
 
-R-5 is applied to *N_p* (already at 12 decimals, R-4). Double rounding (12 then *d*) can differ from rounding the exact quotient once only when the 13th-and-later digits sit exactly on a half at decimal *d* after the 12-decimal step; FE-01 accepts this because DDL-000 fixes the 12-decimal intermediate **[DES]** — the external reviewer is asked to confirm (Q115).
+R-5 is applied to *N_p* (already at 12 decimals, R-4). Rounding twice (to 12, then to *d*) gives a different result from rounding the exact quotient once only when the exact quotient lies just below a half at decimal *d* and the 12-decimal step rounds it up to exactly that half. Example with *d* = 4: exact 10.123449999999999 → 12 decimals 10.123450000000 → 4 decimals 10.1235, whereas rounding once gives 10.1234. FE-01 accepts this because DDL-000 fixes the 12-decimal intermediate **[DES]**; the external reviewer is asked to confirm (Q115).
 
 ## 7. Output structure
 
@@ -235,7 +242,9 @@ Event `NAV_CALCULATED.v1` carries `nav_run_id`, scheme, date, plan-option NAVs a
 | FE01-E-007 | Allocated parts do not add to the total after R-3 (must never happen) | Run `CANCELLED`; critical alert |
 | FE01-E-008 | Input hash mismatch: an input's content differs from the identity recorded (replay or re-read) | Run `CANCELLED`; critical alert |
 | FE01-E-009 | A swing factor or swung NAV requested (D-47) | Refused |
-| FE01-E-020 … -029 | One per validation gate failure (§5.6), recorded as `FAIL` | Run `VALIDATION_FAILED` |
+| FE01-E-010 | Accrued interest found both in FE-03 results and in the trial balance for a scheme (§5.1 guard) | Run `CANCELLED`; exception |
+| FE01-E-011 | Plan NAV decimals not storable in `nav.nav_result` (3 or 5, G2) | Refused |
+| FE01-E-020 … -029 | One per validation gate failure, as mapped in §5.6, recorded as `FAIL` | Run `VALIDATION_FAILED` |
 
 DDL-003 has no `FAILED` state for `nav.nav_run`; an engine failure after `INITIATED` ends as `CANCELLED` with the error code in the run's history cause and an alert **[DES]**. A dedicated failure state and event is part of FE-00 G3.
 
@@ -271,11 +280,12 @@ Per run: manifest (§4), engine version, every component with input hash and sou
 
 | What | Against | Engine / set | Tolerance setting |
 | --- | --- | --- | --- |
-| Scheme net assets | Trial balance (TB_TIES, §5.2) | FE-01 gate | None (exact at 4 decimals) |
+| Scheme net assets | Trial balance (`TB_BALANCED`, §5.2) | FE-01 gate | None (exact at 4 decimals) |
 | Units per plan-option | RTA capital stock | FE-07, D11 set (WF-015) | Exact **[DES]** |
 | NAV, net assets, units, components (outsourced, parallel run) | Custodian NAV (`nav.custodian_nav`) | FE-07, D11 set | `nav.custodian_tolerance.*` — tenant configuration (D-46) |
 | Published NAV per channel | Channel acknowledgement | NAV module publication (not FE-01) | — |
 | Σ plan-option *TA_p* | Scheme *TA* | FE-01 internal (R-3, `FE01-E-007`) | Exact |
+| Σ plan-option `INVESTMENTS` components | FE-03 run total (Σ `market_value` + Σ `accrued_interest` when the accrued-interest source is `VALUATION`) | FE-01 internal | Exact |
 
 ## 12. Historical replay
 
@@ -292,7 +302,7 @@ A reconstruction run (§5.9) reads the **same** input identities from the origin
 ## 14. Independent validation
 
 1. Expected-result packs in `tests/financial/FE-01/` prepared by people (who: Q117), covering every rounding point, the allocation rule, first NAV, correction and reconstruction, IDCW option after a distribution.
-2. Property invariants (Hypothesis): Σ*TA_p* = *TA* and Σ*CL_p* = *CL* exactly; *N_p* × *U_p* differs from *NA_p* by less than *U_p* × 0.5 × 10⁻¹²; drivers sum exactly to Δ; reconstruction equals original.
+2. Property invariants (Hypothesis): Σ*TA_p* = *TA* and Σ*CL_p* = *CL* exactly; *N_p* × *U_p* differs from *NA_p* by at most *U_p* × 0.5 × 10⁻¹²; a day with no change leaves every NAV per unit unchanged (§5.3); drivers sum exactly to Δ; reconstruction equals original.
 3. Parallel run of at least 3 months (`PARALLEL_RUN` mode, D-12, FR-D11-021): FE-01's NAV vs the incumbent's official NAV each day, through FE-07; every difference explained before go-live.
 4. External review of this spec by the D-5 reviewer before Approval.
 
@@ -315,18 +325,21 @@ A reconstruction run (§5.9) reads the **same** input identities from the origin
 | TC-NAV-013 | Property | Invariants of §14 item 2 on random schemes | §5, R-2 … R-6 |
 | TC-NAV-014 | Integration | Provisional units → `UNITS_RECONCILED` FAIL; final units → re-run passes | §9 |
 | TC-NAV-015 | Integration | Outsourced mode: shadow NAV stored in `nav.shadow_nav`, never in publication; break above tolerance blocks acceptance | §5.8, BRL-D11-008, -010 |
-| TC-NAV-016 | Unit | Movement drivers sum exactly to Δ; `RESIDUAL` beyond band → `MOVEMENT_RESIDUAL` FAIL | §5.7 |
+| TC-NAV-016 | Unit | Movement drivers sum exactly to Δ; `MARKET_MOVE_DEBT` for a bond quoted per ₹100 uses *f* = 1/100; a non-INR position splits into price and `FX_MOVE`; `OTHER` beyond band → `MOVEMENT_OTHER` FAIL | §5.7 |
 | TC-NAV-017 | Integration | AI service identity calls approve or publish → 403 and audited | ER-14, US-D11-008 |
 | TC-NAV-018 | Performance | NFR-PERF-016, -017, -029 on synthetic production-size data | §13 |
 | TC-NAV-019 | Integration | Correction run stores `CORRECTION_DIFFERENCE`; original becomes `SUPERSEDED` only after the correction is approved | §5.9 |
 | TC-NAV-020 | Tenant isolation | A tenant-B identity cannot read tenant-A inputs or runs through the engine | ER-15 |
+| TC-NAV-022 | Property | Two plan-options with different own expenses; a day with no price move, no flows, no new accruals → both NAVs per unit unchanged (§5.3 example: 10 and 10) | §5.3 |
+
+`TC-NAV-021` is skipped: it is the example ID in GOV-001 §4 (FE-00 §5).
 
 ## 16. Gaps
 
 | # | Gap | Where closed |
 | --- | --- | --- |
 | G1 | A shadow NAV computation has no run record: `nav.shadow_nav.shadow_run_id` names nothing (`nav.nav_run.run_kind` has no `SHADOW` value, and a shadow run must never be approvable) | DDL-007: add `run_kind = 'SHADOW'` that can never reach `PENDING_APPROVAL`, or a `nav.shadow_run` table |
-| G2 | `nav.nav_result` accepts only 2, 4 or 6 published decimals; [S3] allows "two or more" for equity-oriented schemes | DDL-007, after Q115 |
+| G2 | `product.plan.nav_decimals` allows 2 … 6 but `nav.nav_result.nav_per_unit` accepts only rounding to 2, 4 or 6 decimals — an existing mismatch in the DDL; [S3] allows "two or more" for equity-oriented schemes | DDL-007, after Q115 |
 | G3 | `nav.nav_component` is keyed per plan-option; scheme-level totals before allocation have no row of their own. Proposal: store scheme totals under component codes with suffix `_SCHEME` against the plan-option of the largest base, or add a scheme-level component table | DDL-007 / next FE-01 revision |
 | G4 | The trial-balance-to-component map and the treatment of unallotted subscription money (§5.1, §5.5) | FE-02 (Step 21) |
 | G5 | `nav.nav_run` has no `FAILED` state; engine failures end `CANCELLED` (§8) | FE-00 G3; DDL-007 |
@@ -337,7 +350,7 @@ A reconstruction run (§5.9) reads the **same** input identities from the origin
 | # | Question | Default meanwhile |
 | --- | --- | --- |
 | Q114 | How should a scheme's assets and common liabilities be split between its plans and options (§5.3), and what exactly is in the allocation base (previous NAV's net assets plus which capital changes)? Please confirm with the pilot AMC's fund accounting how they do it today | Method A1 (previous net assets + capital changes already in today's units) **[ASSUMPTION]** |
-| Q115 | NAV decimals and rounding: keep the 2002 rule (4 decimals for debt and index schemes, 2 or more for equity and hybrid) as each AMC's per-scheme setting, round half up, and allow 3 or 5 decimals (needs a database change)? | Per-scheme setting of 2, 4 or 6; round half up **[ASSUMPTION]** |
+| Q115 | NAV decimals and rounding: keep the 2002 rule (4 decimals for debt and index schemes, 2 or more for equity and hybrid) as the per-plan setting `product.plan.nav_decimals`, round half up, and allow 3 or 5 decimals (the plan setting already allows them; the NAV result table does not — needs a database change)? | Per-plan setting, only 2, 4 or 6 accepted; round half up **[ASSUMPTION]** |
 
 ## Sources
 

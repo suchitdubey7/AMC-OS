@@ -40,10 +40,10 @@ The value of the holdings is most of a scheme's net assets, so FE-03's numbers d
 | # | Statement | Label |
 | --- | --- | --- |
 | V1 | The AMC values investments under the investment valuation norms of the Eighth Schedule and its valuation policy (SEBI (Mutual Funds) Regulations, 1996, regulation 47, consolidated January 2026 [S1]) | **[REG]** [S1]; 2026 Regulations clause **[VAL]** [S2] |
-| V2 | Principles of fair valuation: valuation reflects realisable value, in good faith and in a true and fair manner; methodologies for each type of asset are in policies approved by the AMC board; applied consistently; reviewed at least once a financial year by an independent auditor; a deviation from the disclosed policy is allowed only with reporting to the trustees and AMC board; rationale documented ([S5], summarising the Eighth Schedule) | **[REG]** via secondary source [S5]; exact wording **[VAL]** |
+| V2 | Principles of fair valuation: valuation reflects realisable value, in good faith and in a true and fair manner; methodologies for each type of asset are in policies approved by the AMC board; applied consistently; reviewed at least once a financial year by an independent auditor; a deviation from the disclosed policy is allowed only with appropriate reporting to the boards of the trustees and the AMC and appropriate disclosures to investors; rationale documented (Eighth Schedule of [S1]; summary in [S5]) | **[REG]** [S1] — the Eighth Schedule text was read by the independent reviewer (review STEP-20 round 1, finding 8), not by the writer; whether the 2026 Regulations keep it unchanged **[VAL]** |
 | V3 | Money-market and debt securities are valued at the average of prices from valuation agencies appointed by AMFI; amortisation-based valuation ended from 1 Apr 2020; a deviation from the agency price is recorded with its rationale, reported to the AMC board and trustees and disclosed on the website (SEBI circular of 24 Sep 2019, PRD-011 [S3]) | **[REG]** (secondary source); current form **[VAL]** (PRD-011 C1) |
 | V4 | Physical gold and silver are valued at polled domestic exchange spot prices from 1 Apr 2026 (SEBI circular of 26 Feb 2026, PRD-011 [S6]) | **[REG]**; method detail **[VAL]** |
-| V5 | Listed equity at the closing price of the principal exchange (or the alternate exchange if not traded there); units of other mutual funds at their latest NAV; exchange-traded derivatives at the exchange settlement price | **[IND]** — common in published AMC valuation policies; not confirmed against the Eighth Schedule text — **[VAL]** |
+| V5 | Listed equity at the closing price on the exchange where it is principally traded (Eighth Schedule of [S1], as read by the independent reviewer); units of other mutual funds at their latest NAV and exchange-traded derivatives at the exchange settlement price | Equity **[REG]** [S1]; MF units and derivatives **[IND]** — common in published AMC valuation policies, not confirmed — **[VAL]** |
 | V6 | Foreign securities converted to INR at a rate from a source and time set by the policy | **[IND]**; source and time **[VAL]** (policy) |
 | V7 | Each AMC sets its own stale-day limits and tolerances (D-46); FE-03 reads them only through the price set, which applied them | **[DES]** owner decision |
 
@@ -78,7 +78,7 @@ The price is the price set member of the security (J2), taken as is — FE-03 do
 
 | Quotation convention of the security (J3) | Quantity held as | Factor *f* |
 | --- | --- | --- |
-| `PER_UNIT` (equity, ETF, REIT, InvIT, MF units, derivatives per unit of underlying × lot already in quantity) | Number of units / shares / contracts × lot | 1 |
+| `PER_UNIT` (equity, preference shares, ETF, REIT, InvIT, MF units) | Number of units / shares | 1 |
 | `PER_100_FACE` (bonds, NCDs, CP, CD, T-bills, G-secs, SDLs) | Face value amount (₹) | 1/100 |
 | `PER_GRAM` / `PER_KG` (gold, silver) | Grams / kilograms | 1 |
 
@@ -86,11 +86,13 @@ The price is the price set member of the security (J2), taken as is — FE-03 do
 
 ### 5.4 Market value
 
-*MV* = quantity × price × *f* × *fx*, computed at full precision and rounded once to 4 decimals (R-V1), where *fx* = 1 for INR securities and the policy's FX rate (INR per unit of the security's currency) otherwise. Short derivative positions give negative values. For futures the "value" stored is the position's mark-to-market value at the settlement price; how the daily variation margin is reflected (cash vs position value) is part of the FE-02 posting rules **[VAL — FE-02]**.
+*MV* = quantity × price × *f* × *fx*, computed at full precision and rounded once to 4 decimals (R-V1), where *fx* = 1 for INR securities and the policy's FX rate (INR per unit of the security's currency) otherwise.
+
+**Derivatives (`FUTURE`, `OPTION`) are not valued in this version.** For them quantity × price is the notional exposure, not a value the scheme owns: adding it to FE-01's investments would be wrong (review STEP-20 round 1, finding 2). Their value in net assets (unrealised mark-to-market of futures, net of daily variation margin already settled in cash; option premium) depends on FE-02's posting rules and the AMC's valuation policy, so FE-03 refuses a run that holds a derivative position (`FE03-E-009`) until a spec revision defines it (gap G3) **[DES]**.
 
 ### 5.5 Accrued interest
 
-`accrued_interest` per debt position = the D10 accrual for the position and date (J5), where the policy states the agency price is clean; 0 where the price already includes it, or where the scheme books interest accrual only in the trial balance (FE-01 §5.1 double-counting guard). FE-03 never computes accrued interest itself (PRD-011 FR-D11-005).
+`accrued_interest` per debt position = the D10 accrual for the position and date (J5) when the scheme's setting `nav.accrued_interest_source` (FE-01 §4, approved through WF-021) is `VALUATION` and the policy states the agency price is clean; 0 when the setting is `TRIAL_BALANCE` (the interest accrual is taken from the trial balance by FE-01) or when the price already includes it (FE-01 §5.1 double-counting guard). The setting's version is recorded in the manifest. FE-03 never computes accrued interest itself (PRD-011 FR-D11-005).
 
 ### 5.6 Worked example (illustration, not a validation pack — FE-00 §4, Q117)
 
@@ -107,7 +109,9 @@ Rounding illustrations: 333 shares at 1,234.56785 → 411,111.09405 → **411,11
 
 ### 5.7 Proposed fair value (WF-035)
 
-When a fair-value case is opened (FR-D11-017), FE-03 computes `proposed_value` by the method named for the asset class in the valuation policy version in force (`valuation.fair_value_case.policy_id`, `policy_version_no`; the database checks the version is `APPROVED` and valid). FE-03 offers only methods whose formula is written in the approved policy document **and** added to this section by a spec revision; release 1 has the following method types **[DES]**:
+When a fair-value case is opened (FR-D11-017), FE-03 computes `proposed_value` by the method named for the asset class in the valuation policy version in force (`valuation.fair_value_case.policy_id`, `policy_version_no`; the database checks the version is `APPROVED` and valid). FE-03 offers only methods whose formula is written in the approved policy document **and** added to this section by a spec revision; release 1 proposes the following method types:
+
+**[ASSUMPTION — Q116 (d)]** These three types are a proposal; the pilot AMC's valuation policy decides which it uses.
 
 | Method type | Proposed value |
 | --- | --- |
@@ -149,6 +153,7 @@ Event on `COMPLETED`: `VALUATION_APPROVED.v1` per EA-007 today (G1), with `valua
 | FE03-E-006 | Snapshot not frozen, or snapshot date ≠ run date | Refused |
 | FE03-E-007 | Fair-value method type not in §5.7 or not in the policy version | Case proposal refused |
 | FE03-E-008 | Input content does not match its recorded hash (replay) | `FAILED`; critical alert |
+| FE03-E-009 | The snapshot holds a `FUTURE` or `OPTION` position (§5.4; not valued in this version) | `FAILED`; exception |
 
 ## 9. Exception handling
 
@@ -175,7 +180,7 @@ Per run: manifest, engine version, every result with source, fallback level and 
 | --- | --- | --- | --- |
 | Quantity per security | Custodian holding statement (D07 `settlement` holding statements) | FE-07, holdings set (WF-015) | Exact **[DES]** |
 | Market value per security (where the custodian reports values) | Custodian valuation | FE-07 | `valuation.custodian_value_tolerance` — tenant configuration (D-46) |
-| Total investments | FE-01 component `INVESTMENTS` | FE-01 | Exact |
+| Total investments (Σ `market_value` + Σ `accrued_interest`) | Sum over plan-options of FE-01's `INVESTMENTS` components (FE-01 stores no scheme-level row, FE-01 G3) | FE-01 | Exact |
 | Debt prices used | Agency prices received (deviation only through an approved case, BRL-D11-006) | Database (`valuation.deviation_report`) | Exact |
 
 ## 12. Historical replay
@@ -210,7 +215,7 @@ A reconstruction reads the original snapshot ID, price set ID (content hash chec
 | TC-VAL-009 | Database | Update of a `valuation_result` row → refused | FC-1 |
 | TC-VAL-010 | Replay | Reconstruction equals the original; changed price set hash → `FE03-E-008` | §12 |
 | TC-VAL-011 | Unit | Run stores `FE-03@x.y.z` and policy versions | FC-5 |
-| TC-VAL-012 | Unit | Short futures position gives a negative value; derivative valued at settlement price from the set | §5.4 |
+| TC-VAL-012 | Integration | Snapshot with a futures or options position → `FE03-E-009`, run `FAILED`, nothing passed to FE-01 | §5.4, G3 |
 | TC-VAL-013 | Unit | Each §5.7 method type gives the expected proposed value and NAV impact; an unlisted method → `FE03-E-007` | §5.7 |
 | TC-VAL-014 | Property | Invariants of §14 item 2 on random portfolios | R-V1 |
 | TC-VAL-015 | Performance | NFR-PERF-030 on synthetic data | §13 |
@@ -222,14 +227,14 @@ A reconstruction reads the original snapshot ID, price set ID (content hash chec
 | --- | --- | --- |
 | G1 | EA-007 names `VALUATION_APPROVED.v1` on aggregate `valuation.valuation`, but the table is `valuation.valuation_run` and no person approves a valuation run (NAV approval covers it). Proposal: rename to `VALUATION_COMPLETED.v1` on `valuation.valuation_run`, raised at `COMPLETED` | Next EA-007 / `contracts/events/` revision (owner-only) |
 | G2 | `master.security` has `face_value` but no quotation convention (`PER_UNIT`, `PER_100_FACE`, `PER_GRAM`, …) | DDL-007 (master data, D16) after Q116 |
-| G3 | Valuation methods for TREPS, repo, deposits, unlisted, suspended and thinly traded securities, and for derivatives' margin treatment, are policy content not yet supplied | Pilot AMC's valuation policy; FE-02 (Step 21); REG-001 (Step 25) |
+| G3 | Valuation methods for derivatives (futures mark-to-market and variation margin, option premium), TREPS, repo, deposits, unlisted, suspended and thinly traded securities are policy content not yet supplied; derivatives are refused until then (§5.4) | Pilot AMC's valuation policy; FE-02 (Step 21); REG-001 (Step 25) |
 | G4 | The fair-value methods that model a value (discounts, spreads) are not specified (§5.7) | Spec revision once the policy formula is supplied |
 
 ## 17. Owner questions
 
 | # | Question | Default meanwhile |
 | --- | --- | --- |
-| Q116 | Bonds and money-market instruments: (a) are prices held per ₹100 of face value with quantity as face value amount; (b) do the AMFI-appointed agencies' prices include accrued interest or not (clean or dirty), so FE-03 knows whether to add D10's accrued interest; (c) round each position's value to 4 decimals (as the database stores it) rather than only the scheme total? | (a) yes, (b) clean — accrued interest added from D10, (c) per position **[ASSUMPTION]** |
+| Q116 | Valuation conventions: (a) bonds and money-market prices held per ₹100 of face value with quantity as face value amount; (b) do the AMFI-appointed agencies' prices include accrued interest (clean or dirty), so FE-03 knows whether to add D10's accrued interest; (c) round each position's value to 4 decimals (as the database stores it) rather than only the scheme total; (d) the fair-value proposal methods in release 1 — last validated price, a price from another named source, or a value entered with evidence — are these the ones the pilot AMC's policy uses? | (a) yes, (b) clean — accrued interest added from D10, (c) per position, (d) these three **[ASSUMPTION]** |
 
 ## Sources
 
@@ -239,7 +244,7 @@ External (searched and opened 13 Dec 2026 unless stated):
 
 | # | Source | Used for |
 | --- | --- | --- |
-| S1 | [SEBI — SEBI (Mutual Funds) Regulations, 1996, consolidated January 2026 (PDF)](https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768571780322.pdf) — primary; regulation 47 read through an automated summary, Eighth Schedule not opened | V1 |
+| S1 | [SEBI — SEBI (Mutual Funds) Regulations, 1996, consolidated January 2026 (PDF)](https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768571780322.pdf) — primary; regulation 47 read by the writer through an automated summary; the Eighth Schedule read by the independent reviewer (review STEP-20 round 1) | V1, V2, V5 |
 | S2 | [SEBI — SEBI (Mutual Funds) Regulations, 2026 (page)](https://www.sebi.gov.in/legal/regulations/apr-2026/securities-and-exchange-board-of-india-mutual-funds-regulations-2026_100744.html) — primary; regulation text not opened | V1 **[VAL]** |
 | S3 | SEBI circular of 24 Sep 2019 on valuation of money-market and debt securities — as cited in PRD-011 [S3] (secondary) | V3 |
 | S4 | SEBI circular of 26 Feb 2026 on valuation of physical gold and silver — as cited in PRD-011 [S6] (primary) | V4 |
